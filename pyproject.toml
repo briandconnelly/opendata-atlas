@@ -20,7 +20,7 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
-    "fastmcp>=4.1.0,<4.2",
+    "fastmcp>=4.1.0,<4.3",
     "httpx>=0.28",
     "ijson>=3.3",
     "pydantic>=2",
