@@ -1161,6 +1161,17 @@ async def test_page_cut_to_the_budget_lists_only_its_own_rows_columns(client, to
     assert second["rows"] == [{"crime_type": "T" * 9000}] and not second["has_more"]
 
 
+async def test_hints_are_trimmed_with_the_column_list_counted(client, tools_list):
+    # Three hints fit alone; with 60 column descriptors only fewer do (Copilot on #106).
+    fields = [f"a_column_with_a_rather_long_name_{i:03d}" for i in range(60)]
+    install_hint_view([[]], fields)
+    where = f"area_name = '{'x' * 3300}' AND crime_type = 'B' AND status_desc = 'C'"
+    result = await q(client, tools_list, _hint_args(where=where))
+    out = result["structuredContent"]
+    assert not result["isError"], out
+    assert len(out["columns"]) == 60 and 1 <= len(out["hints"]) < 3
+
+
 async def test_sparse_page_is_sized_with_its_padding(client, tools_list):
     # 100 rows with disjoint keys: padded, each row carries every key of the page, so far
     # fewer fit, and the first guess already allows for that (no 100 x 100 page is built).

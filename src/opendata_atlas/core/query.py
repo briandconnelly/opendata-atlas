@@ -285,6 +285,8 @@ async def _run_clauses(
     )
     if not state and _matched_nothing(rows, clauses):
         result.hints = _hints(portal.id, dataset_id, clauses, columns) or None
+        # At most one row matched nothing; its columns count toward what the hints must fit.
+        result.columns = page(len(rows))[0]
         while result.hints and wire_size(result) > RESULT_LIMIT:
             result.hints = result.hints[:-1] or None
     if detail == "full":
