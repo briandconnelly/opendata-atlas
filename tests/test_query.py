@@ -1161,6 +1161,27 @@ async def test_page_cut_to_the_budget_lists_only_its_own_rows_columns(client, to
     assert second["rows"] == [{"crime_type": "T" * 9000}] and not second["has_more"]
 
 
+async def test_sparse_page_is_sized_with_its_padding(client, tools_list):
+    # 100 rows with disjoint keys: padded, each row carries every key of the page, so far
+    # fewer fit, and the first guess already allows for that (no 100 x 100 page is built).
+    rows = [{f"k{i}": "v"} for i in range(100)]
+    install_headerless_view([rows])
+    out = (await q(client, tools_list, _hint_args(mode="soql", soql="SELECT * LIMIT 100")))[
+        "structuredContent"
+    ]
+    count = out["returned_rows"]
+    assert 1 < count < 100 and out["truncated"]
+    assert [c["name"] for c in out["columns"]] == [f"k{i}" for i in range(count)]
+    assert all(row[f"k{i}"] == "v" for i, row in enumerate(out["rows"]))
+    guess = query._estimate_sparse(rows, query.RESULT_LIMIT)
+    assert count <= guess < 100, "the guess is an upper bound that counts the padding"
+
+
+def test_sparse_estimate_matches_the_plain_one_for_dense_rows():
+    rows = [{"a": "x" * 50, "b": i} for i in range(1000)]
+    assert query._estimate_sparse(rows, 4096) == query._estimate(rows, 4096)
+
+
 async def test_raw_soql_without_a_fields_header_unions_row_keys(client, tools_list):
     install_headerless_view([[{"a": "1"}, {"a": "2", "b": "hello"}]])
     out = (await q(client, tools_list, _hint_args(mode="soql", soql="SELECT a, b LIMIT 2")))[
@@ -1185,6 +1206,8 @@ async def test_fields_header_still_decides_the_columns(client, tools_list):
         (["area_name AS MyAlias", "count(*)"], [("MyAlias", "text")]),
         (["distinct area_name", "n_count as `My_N`"], [("area_name", "text"), ("My_N", "number")]),
         (["upper(area_name) AS u", ":id", "*"], [("u", "unknown"), (":id", "unknown")]),
+        # A backtick-quoted keyword is a column (`core/soql.identifier` writes them so).
+        (["`first`", "`null`", "true"], [("first", "text"), ("null", "unknown")]),
         (
             ["'count(' AS label", "null", "area_name", "area_name"],
             [
@@ -1195,7 +1218,7 @@ async def test_fields_header_still_decides_the_columns(client, tools_list):
     ],
 )
 def test_expected_columns_are_only_the_names_select_fixes(select, expected):
-    types = {c["fieldName"]: c["dataTypeName"] for c in _HINT_COLUMNS}
+    types = {c["fieldName"]: c["dataTypeName"] for c in _HINT_COLUMNS} | {"first": "text"}
     assert query._expected(select, types) == expected
 
 

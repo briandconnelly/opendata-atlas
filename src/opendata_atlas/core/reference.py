@@ -623,6 +623,7 @@ Errors: an unknown column returns `no_such_column`; any other `query.soql.*` rej
 - `consistency`: `stable` for unordered row queries (keyset on `:id`); `best_effort` for ordered, grouped, or DISTINCT queries; `single_page` for raw SoQL, which is never paged.
 - Without `order_by`, rows come in a stable but arbitrary order. A continuation keeps the first page's `page_size` unless you pass a new one.
 - A page may hold fewer than `page_size` rows when rows are wide: whole rows are packed under a byte budget, and the cursor resumes right after the last one returned.
+- On a very wide table, a query with no `select` (or raw SoQL) lists only the columns some row of the page has a value for, so `columns` can differ between pages; a column you name in `select` is always listed.
 - Raw SoQL: set `LIMIT` ≤ page_size (max {QUERY_PAGE_SIZE_MAX}) and advance `OFFSET` yourself. Without LIMIT, Socrata returns 1,000 rows.""",
     ),
 )

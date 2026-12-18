@@ -256,14 +256,13 @@ async def _run_clauses(
         params["$offset"] = emitted_before
 
     stream = await client.stream_rows(portal, dataset_id, params, max_rows=fetch + 1)
-    sized, page = _projector(
+    rows, guess, page = _projector(
         stream,
         stream.rows[:fetch],
         plan["hidden"],
         plan["expected"],
         None if clauses.get("select") else plan["schema"],
     )
-    columns_out, rows = page(fetch)
     used = _canonical(_referenced(*_written(clauses, where)), columns)
     text_filters = _text_filters(
         clauses.get("where") or "",
@@ -274,7 +273,7 @@ async def _run_clauses(
 
     result = QueryResult(
         dataset_id=dataset_id,
-        columns=columns_out,
+        columns=[],
         rows=[],
         returned_rows=0,
         has_more=False,
@@ -326,7 +325,7 @@ async def _run_clauses(
         result.has_more = True
         result.next_cursor = cursors.encode("query", next_state, portal_id=portal.id)
 
-    _fit(result, sized, settle, portal.id)
+    _fit(result, guess, len(rows), settle, portal.id)
     if unanchored:
         # Without the key the next request would repeat this page as `stable` (#104).
         raise shape_error("Expected `:id` on every row of a keyset page.")
@@ -505,10 +504,11 @@ def _expected(select: list[str], types: dict[str, Any]) -> list[tuple[str, str]]
         source = expression[: alias.start()].strip() if alias else expression
         bare = _BARE_NAME.fullmatch(source)
         column = (bare.group(1) or bare.group(2)) if bare else None
+        quoted = bare is not None and bare.group(1) is not None
         if alias:
             name = alias.group(1).strip("`")
-        elif column is not None and column.lower() not in _SOQL_WORDS:
-            name = column
+        elif column is not None and (quoted or column.lower() not in _SOQL_WORDS):
+            name = column  # an unquoted `null` or `true` is a literal, not a column
         else:
             continue
         kind = schema.get(column.lower(), "unknown") if column is not None else "unknown"
@@ -592,8 +592,7 @@ async def _run_soql(
 ) -> QueryResult:
     params = {"$query": soql}
     stream = await client.stream_rows(portal, dataset_id, params, max_rows=page_size)
-    sized, page = _projector(stream, stream.rows, set())
-    columns_out, rows = page(len(stream.rows))
+    rows, guess, page = _projector(stream, stream.rows, set())
     used = _canonical(_referenced(*_soql_reads(soql)), columns)
     text_filters = _text_filters(
         _soql_where(soql),
@@ -603,7 +602,7 @@ async def _run_soql(
     )
     result = QueryResult(
         dataset_id=dataset_id,
-        columns=columns_out,
+        columns=[],
         rows=[],
         returned_rows=0,
         has_more=False,
@@ -629,7 +628,7 @@ async def _run_soql(
                 f"{count}, or use clauses mode for cursor paging."
             )
 
-    _fit(result, sized, settle, portal.id)
+    _fit(result, guess, len(rows), settle, portal.id)
     return result
 
 
@@ -644,14 +643,19 @@ def _projector(
     hidden: set[str],
     expected: list[tuple[str, str]] | None = None,
     schema: list[tuple[str, str]] | None = None,
-) -> tuple[list[dict[str, Any]], Callable[[int], tuple[list[ResultColumn], list[dict[str, Any]]]]]:
-    """`page(count)`, the columns and rows of a page of the first `count` rows, and the rows
-    `_fit` sizes its first guess from.
+) -> tuple[
+    list[dict[str, Any]],
+    int,
+    Callable[[int], tuple[list[ResultColumn], list[dict[str, Any]]]],
+]:
+    """The rows as upstream sent them less `hidden`, `_fit`'s first guess at how many fit, and
+    `page(count)`: the columns and rows of a page of the first `count` rows.
 
-    With the field headers the columns are the same for every `count`. Without them they are
-    read from the page's own rows (`_visible`), so a page cut to the byte budget is not padded
-    with the columns of rows it left out; the guess then sizes each row by its own keys, which
-    never exceeds its padded size.
+    With the field headers the columns are the same for every `count`, and the rows returned
+    are the projected ones. Without them the columns are read from the page's own rows
+    (`_visible`), so a page cut to the byte budget is not padded with the columns of rows it
+    left out. Padded rows are then built only for a `count` the guess allows: padding every
+    fetched row with every key any of them carries could be far larger than the response.
     """
 
     def page(count: int) -> tuple[list[ResultColumn], list[dict[str, Any]]]:
@@ -660,9 +664,10 @@ def _projector(
         return columns, [_row(r, names) for r in raw[:count]]
 
     if not stream.fields:
-        return [_row(r, [k for k in r if k not in hidden]) for r in raw], page
+        lean = [_row(r, [k for k in r if k not in hidden]) for r in raw]
+        return lean, _estimate_sparse(lean, RESULT_LIMIT), page
     columns, rows = page(len(raw))
-    return rows, lambda count: (columns, rows[:count])
+    return rows, _estimate(rows, RESULT_LIMIT), lambda count: (columns, rows[:count])
 
 
 def _visible(
@@ -731,16 +736,39 @@ def _estimate(rows: list[dict[str, Any]], budget: int) -> int:
     return len(rows)
 
 
+def _estimate_sparse(rows: list[dict[str, Any]], budget: int) -> int:
+    """`_estimate` for rows that will each be padded with every key the page carries.
+
+    Still an upper bound: a key a row lacks is counted as its shortest form, `"key":null`.
+    """
+    used = union = 0
+    costs: dict[str, int] = {}
+    for count, row in enumerate(rows):
+        used += len(json.dumps(row, separators=(",", ":"), ensure_ascii=False).encode())
+        for key in row:
+            if key not in costs:
+                costs[key] = len(json.dumps(key, ensure_ascii=False).encode()) + len(":null")
+                union += costs[key]
+            used -= costs[key]  # present in this row, so not padding
+        if 2 * (used + (count + 1) * union) > budget:
+            return count
+    return len(rows)
+
+
 def _fit(
     result: QueryResult,
-    rows: list[dict[str, Any]],
+    guess: int,
+    total: int,
     settle: Callable[[int], None],
     portal_id: str,
 ) -> None:
-    """Settle the page on the most whole rows whose complete serialized result fits the budget."""
-    count = fit(_estimate(rows, RESULT_LIMIT), settle, lambda: wire_size(result))
+    """Settle the page on the most whole rows whose complete serialized result fits the budget.
+
+    `guess` is an upper bound on that count, of `total` rows.
+    """
+    count = fit(guess, settle, lambda: wire_size(result))
     # Also catches a page with no rows whose column descriptors alone overflow the budget.
-    if (rows and count == 0) or wire_size(result) > RESULT_LIMIT:
+    if (total and count == 0) or wire_size(result) > RESULT_LIMIT:
         raise AtlasError(
             ErrorCode.ROW_TOO_LARGE,
             "A single row, or the column list alone, exceeds the response byte budget.",
