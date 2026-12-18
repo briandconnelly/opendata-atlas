@@ -1041,3 +1041,247 @@ def test_grouped_alias_text_filter_is_case_insensitive():
         "", ALIASED, group_by="NEIGHBORHOOD", select="precinct AS neighborhood"
     )
     assert filters == ["precinct"]
+
+
+# --------------------------------------------------------------------------
+# Review 2026-12-18: results that drop or repeat data (#103, #104, #105)
+# --------------------------------------------------------------------------
+
+
+def install_headerless_view(
+    pages: list[list[dict]], fields_header: str | None = None
+) -> list[dict[str, str]]:
+    """`install_hint_view` without `X-SODA2-Fields`/`-Types`, as upstream answers a wide
+    projection (docs/upstream-facts.md); `fields_header` sends that raw value instead."""
+    import httpx
+
+    from opendata_atlas.core.http import SodaClient, set_client
+
+    view = {"id": HINTED, "assetType": "dataset", "viewType": "tabular", "columns": _HINT_COLUMNS}
+    sent: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/api/views/" in request.url.path:
+            return httpx.Response(200, json=view)
+        sent.append(dict(request.url.params))
+        rows = pages[min(len(sent), len(pages)) - 1]
+        headers = {} if fields_header is None else {"X-SODA2-Fields": fields_header}
+        return httpx.Response(200, headers=headers, content=json.dumps(rows).encode())
+
+    cache.clear()
+    set_client(SodaClient(transport=httpx.MockTransport(handler)))
+    return sent
+
+
+SPARSE = [
+    {"area_name": "A", ":id": "row-1"},
+    {"area_name": "B", "crime_type": "Theft", ":id": "row-2"},
+]
+
+
+@pytest.mark.parametrize("fields_header", [None, "not json", '{"a": 1}', "[]"])
+async def test_sparse_first_row_keeps_later_values_without_a_fields_header(
+    client, tools_list, fields_header
+):
+    install_headerless_view([SPARSE], fields_header)
+    out = (await q(client, tools_list, _hint_args(select=["area_name", "crime_type"])))[
+        "structuredContent"
+    ]
+    assert out["rows"] == [
+        {"area_name": "A", "crime_type": None},
+        {"area_name": "B", "crime_type": "Theft"},
+    ]
+    assert out["columns"] == [
+        {"name": "area_name", "type": "text"},
+        {"name": "crime_type", "type": "text"},
+    ], "the hidden :id stays hidden, and the schema types the columns"
+
+
+async def test_default_projection_without_a_fields_header_lists_the_columns_rows_carry(
+    client, tools_list
+):
+    # Schema order and types, whatever order the rows' keys arrive in; a column no row
+    # carries is left out, since a table this wide could not list them all in one result.
+    rows = [
+        {"date_rptd": "2026-01-01T00:00:00.000", "area_name": "A", ":id": "row-1"},
+        {"crime_type": "Theft", "area_name": "B", ":id": "row-2"},
+    ]
+    install_headerless_view([rows])
+    out = (await q(client, tools_list, _hint_args()))["structuredContent"]
+    assert out["columns"] == [
+        {"name": "area_name", "type": "text"},
+        {"name": "crime_type", "type": "text"},
+        {"name": "date_rptd", "type": "floating_timestamp"},
+    ]
+    assert out["rows"] == [
+        {"area_name": "A", "crime_type": None, "date_rptd": "2026-01-01T00:00:00.000"},
+        {"area_name": "B", "crime_type": "Theft", "date_rptd": None},
+    ]
+
+
+async def test_selected_column_null_on_the_whole_page_is_still_listed(client, tools_list):
+    install_headerless_view([[{"area_name": "A", ":id": "row-1"}]])
+    out = (await q(client, tools_list, _hint_args(select=["area_name", "status_desc AS s"])))[
+        "structuredContent"
+    ]
+    assert out["rows"] == [{"area_name": "A", "s": None}]
+    assert out["columns"][1] == {"name": "s", "type": "text"}
+
+
+async def test_upstream_named_column_is_found_in_any_row(client, tools_list):
+    rows = [
+        {"area_name": "A", ":id": "row-1"},
+        {"area_name": "B", "upper_crime_type": "THEFT", ":id": "row-2"},
+    ]
+    install_headerless_view([rows])
+    out = (await q(client, tools_list, _hint_args(select=["upper(crime_type)", "area_name"])))[
+        "structuredContent"
+    ]
+    assert out["rows"] == [
+        {"area_name": "A", "upper_crime_type": None},
+        {"area_name": "B", "upper_crime_type": "THEFT"},
+    ]
+    assert {"name": "upper_crime_type", "type": "unknown"} in out["columns"]
+
+
+async def test_page_cut_to_the_budget_lists_only_its_own_rows_columns(client, tools_list):
+    # Neither row is padded with the other's column: together they exceed the budget.
+    rows = [
+        {"area_name": "A" * 9000, ":id": "row-1"},
+        {"crime_type": "T" * 9000, ":id": "row-2"},
+    ]
+    install_headerless_view([rows, rows[1:]])
+    first = (await q(client, tools_list, _hint_args()))["structuredContent"]
+    assert first["columns"] == [{"name": "area_name", "type": "text"}]
+    assert first["returned_rows"] == 1 and first["has_more"]
+    second = (await q(client, tools_list, _hint_args(cursor=first["next_cursor"])))[
+        "structuredContent"
+    ]
+    assert second["columns"] == [{"name": "crime_type", "type": "text"}]
+    assert second["rows"] == [{"crime_type": "T" * 9000}] and not second["has_more"]
+
+
+async def test_hints_are_trimmed_with_the_column_list_counted(client, tools_list):
+    # Three hints fit alone; with 60 column descriptors only fewer do (Copilot on #106).
+    fields = [f"a_column_with_a_rather_long_name_{i:03d}" for i in range(60)]
+    install_hint_view([[]], fields)
+    where = f"area_name = '{'x' * 3300}' AND crime_type = 'B' AND status_desc = 'C'"
+    result = await q(client, tools_list, _hint_args(where=where))
+    out = result["structuredContent"]
+    assert not result["isError"], out
+    assert len(out["columns"]) == 60 and 1 <= len(out["hints"]) < 3
+
+
+async def test_sparse_page_is_sized_with_its_padding(client, tools_list):
+    # 100 rows with disjoint keys: padded, each row carries every key of the page, so far
+    # fewer fit, and the first guess already allows for that (no 100 x 100 page is built).
+    rows = [{f"k{i}": "v"} for i in range(100)]
+    install_headerless_view([rows])
+    out = (await q(client, tools_list, _hint_args(mode="soql", soql="SELECT * LIMIT 100")))[
+        "structuredContent"
+    ]
+    count = out["returned_rows"]
+    assert 1 < count < 100 and out["truncated"]
+    assert [c["name"] for c in out["columns"]] == [f"k{i}" for i in range(count)]
+    assert all(row[f"k{i}"] == "v" for i, row in enumerate(out["rows"]))
+    guess = query._estimate_sparse(rows, query.RESULT_LIMIT)
+    assert count <= guess < 100, "the guess is an upper bound that counts the padding"
+
+
+def test_sparse_estimate_matches_the_plain_one_for_dense_rows():
+    rows = [{"a": "x" * 50, "b": i} for i in range(1000)]
+    assert query._estimate_sparse(rows, 4096) == query._estimate(rows, 4096)
+
+
+async def test_raw_soql_without_a_fields_header_unions_row_keys(client, tools_list):
+    install_headerless_view([[{"a": "1"}, {"a": "2", "b": "hello"}]])
+    out = (await q(client, tools_list, _hint_args(mode="soql", soql="SELECT a, b LIMIT 2")))[
+        "structuredContent"
+    ]
+    assert out["rows"] == [{"a": "1", "b": None}, {"a": "2", "b": "hello"}]
+
+
+async def test_fields_header_still_decides_the_columns(client, tools_list):
+    install_hint_view([SPARSE], ["area_name", "crime_type", ":id"])
+    out = (await q(client, tools_list, _hint_args(select=["area_name", "crime_type"])))[
+        "structuredContent"
+    ]
+    assert out["rows"][0] == {"area_name": "A", "crime_type": None}
+
+
+@pytest.mark.parametrize(
+    ("select", "expected"),
+    [
+        # Spellings probed on data.seattle.gov kzjm-xkqj, 2026-12-18 (docs/upstream-facts.md).
+        (["AREA_NAME", "`Crime_Type`"], [("AREA_NAME", "text"), ("Crime_Type", "text")]),
+        (["area_name AS MyAlias", "count(*)"], [("MyAlias", "text")]),
+        (["distinct area_name", "n_count as `My_N`"], [("area_name", "text"), ("My_N", "number")]),
+        (["upper(area_name) AS u", ":id", "*"], [("u", "unknown"), (":id", "unknown")]),
+        # A backtick-quoted keyword is a column (`core/soql.identifier` writes them so).
+        (["`first`", "`null`", "true"], [("first", "text"), ("null", "unknown")]),
+        (
+            ["'count(' AS label", "null", "area_name", "area_name"],
+            [
+                ("label", "unknown"),
+                ("area_name", "text"),
+            ],
+        ),
+    ],
+)
+def test_expected_columns_are_only_the_names_select_fixes(select, expected):
+    types = {c["fieldName"]: c["dataTypeName"] for c in _HINT_COLUMNS} | {"first": "text"}
+    assert query._expected(select, types) == expected
+
+
+async def test_keyset_page_without_row_ids_fails_instead_of_repeating(client, tools_list):
+    sent = install_headerless_view([[{"area_name": "A"}, {"area_name": "B"}]])
+    result = await q(client, tools_list, _hint_args(select=["area_name"], page_size=1))
+    envelope = result["structuredContent"]
+    assert result["isError"] and envelope["code"] == "upstream_unavailable"
+    assert ":id" in envelope["details"]["reason"]
+    assert "next_cursor" not in envelope and len(sent) == 1
+
+
+async def test_last_keyset_page_needs_no_row_id(client, tools_list):
+    install_headerless_view([[{"area_name": "A"}]])
+    out = (await q(client, tools_list, _hint_args(select=["area_name"], page_size=1)))[
+        "structuredContent"
+    ]
+    assert out["rows"] == [{"area_name": "A"}] and not out["has_more"]
+    assert out["consistency"] == "stable"
+
+
+async def test_keyset_walk_returns_each_row_once(client, tools_list):
+    rows = [{"area_name": name, ":id": f"row-{name}"} for name in "ABC"]
+    sent = install_headerless_view([rows[:2], rows[1:], rows[2:]])
+    args = _hint_args(select=["area_name"], page_size=1)
+    seen, page = [], (await q(client, tools_list, args))["structuredContent"]
+    while True:
+        seen += [r["area_name"] for r in page["rows"]]
+        if not page["has_more"]:
+            break
+        page = (await q(client, tools_list, _hint_args(cursor=page["next_cursor"])))[
+            "structuredContent"
+        ]
+    assert seen == ["A", "B", "C"]
+    assert [s.get("$where") for s in sent] == [None, ":id > 'row-A'", ":id > 'row-B'"]
+
+
+@pytest.mark.parametrize(
+    "select",
+    [
+        ["'count(' AS label", "area_name"],
+        ['"max (" AS label', "area_name"],
+        ["area_name || ' sum(x)'"],
+        ["case when area_name = 'avg(' then 1 else 0 end AS flag"],
+    ],
+)
+def test_aggregate_name_inside_a_string_literal_keeps_keyset_paging(select):
+    plan = query._plan(SEATTLE_CONTEXT.id, HINTED, {"select": select}, _HINT_COLUMNS, [])
+    assert plan["kind"] == "keyset" and plan["params"]["$order"] == ":id"
+
+
+@pytest.mark.parametrize("select", [["count(*)"], ["area_name", "MAX (n_count) AS top"]])
+def test_real_aggregates_still_page_by_offset(select):
+    plan = query._plan(SEATTLE_CONTEXT.id, HINTED, {"select": select}, _HINT_COLUMNS, [])
+    assert plan["kind"] == "offset"

@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- `atlas_query_dataset` no longer drops values when upstream omits the `X-SODA2-Fields` header, as it does for a wide projection: the result's columns were taken from the first row alone, so a column that was null there vanished from every later row of the page. They are now the columns `select` names plus every key a row of the page carries, with schema types where known, and are read from the rows the page keeps after it is cut to the byte budget. The SoQL `paging` reference says that such a result's `columns` can differ between pages (#103). No tool schema change.
+- A keyset page whose last row has no `:id` fails with `upstream_unavailable` instead of returning a cursor that repeated the same page as `consistency: "stable"` (#104).
+- An aggregate function's name inside a string literal in `select` (`'count(' AS label`) no longer switches a row query from keyset paging to unordered offset paging (#105).
+
 ## [0.3.0] - 2026-10-31
 
 ### Added
