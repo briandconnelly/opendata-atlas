@@ -31,7 +31,7 @@ from opendata_atlas.core.errors import (
     Repair,
     describe_repair,
 )
-from opendata_atlas.core.http import resource_url
+from opendata_atlas.core.http import resource_url, shape_error
 from opendata_atlas.core.models import (
     CoverageWarning,
     Detail,
@@ -87,6 +87,8 @@ _CLAUSE = re.compile(
 )
 #: Clauses where a name declared by `AS` in select means the alias, not a column.
 _ALIAS_SCOPE = frozenset({"group by", "having", "order by"})
+#: A select item that is one name and nothing else, so its output column is spelled as written.
+_BARE_NAME = re.compile(r"`([^`]+)`|([:@A-Za-z_][\w:@]*)")
 _DIRECTION = re.compile(r"\s+(asc|desc)(\s+nulls\s+(first|last))?\s*$", re.IGNORECASE)
 _DEFAULT_PAGE_SIZE = 100
 #: `<name> = '<literal>'`: the text equality filter a zero-match hint names (Task 7).
@@ -254,8 +256,14 @@ async def _run_clauses(
         params["$offset"] = emitted_before
 
     stream = await client.stream_rows(portal, dataset_id, params, max_rows=fetch + 1)
-    names, types = _visible(stream, plan["hidden"])
-    rows = [_row(r, names) for r in stream.rows[:fetch]]
+    sized, page = _projector(
+        stream,
+        stream.rows[:fetch],
+        plan["hidden"],
+        plan["expected"],
+        None if clauses.get("select") else plan["schema"],
+    )
+    columns_out, rows = page(fetch)
     used = _canonical(_referenced(*_written(clauses, where)), columns)
     text_filters = _text_filters(
         clauses.get("where") or "",
@@ -266,7 +274,7 @@ async def _run_clauses(
 
     result = QueryResult(
         dataset_id=dataset_id,
-        columns=[ResultColumn(name=n, type=t) for n, t in zip(names, types, strict=True)],
+        columns=columns_out,
         rows=[],
         returned_rows=0,
         has_more=False,
@@ -284,9 +292,14 @@ async def _run_clauses(
         _attach_urls(result, portal, dataset_id, params, plan)
 
     compact = {k: v for k, v in clauses.items() if v is not None}
+    #: Whether the page as last settled needs a keyset cursor its last row cannot anchor.
+    unanchored = False
 
     def settle(count: int) -> None:
-        _reset_page(result, rows[:count])
+        nonlocal unanchored
+        unanchored = False
+        result.columns, emitted = page(count)
+        _reset_page(result, emitted)
         emitted_total = emitted_before + count
         if len(stream.rows) <= count:
             return
@@ -305,11 +318,18 @@ async def _run_clauses(
             "ps": page_size,
         }
         if plan["kind"] == "keyset":
-            next_state["last"] = stream.rows[count - 1].get(":id")
+            last = stream.rows[count - 1].get(":id") if count else state.get("last")
+            if not isinstance(last, str) or not last:
+                unanchored = True
+                return
+            next_state["last"] = last
         result.has_more = True
         result.next_cursor = cursors.encode("query", next_state, portal_id=portal.id)
 
-    _fit(result, rows, settle, portal.id)
+    _fit(result, sized, settle, portal.id)
+    if unanchored:
+        # Without the key the next request would repeat this page as `stable` (#104).
+        raise shape_error("Expected `:id` on every row of a keyset page.")
     return result
 
 
@@ -416,7 +436,8 @@ def _plan(
     group_by = list(clauses.get("group_by") or [])
     order_by = list(clauses.get("order_by") or [])
     distinct = bool(select) and select[0].strip().lower().startswith("distinct ")
-    aggregate = bool(group_by) or distinct or any(_AGGREGATE.search(s) for s in select)
+    # A string literal is blanked first: `'count(' AS label` names no aggregate (#105).
+    aggregate = bool(group_by) or distinct or any(_AGGREGATE.search(_unquote(s)) for s in select)
     if clauses.get("having"):
         aggregate = True
 
@@ -454,7 +475,45 @@ def _plan(
         params["$order"] = ", ".join(order)
     if clauses.get("search_text"):
         params["$q"] = clauses["search_text"]
-    return {"params": params, "where": where, "kind": kind, "hidden": hidden}
+    return {
+        "params": params,
+        "where": where,
+        "kind": kind,
+        "hidden": hidden,
+        # The default projection is not listed: every column of a table wide enough to lose
+        # its headers would not fit one result, so `_visible` lists those a row carries.
+        "expected": _expected(select, types) if clauses.get("select") else [],
+        "schema": [(n, str(t or "unknown")) for n, t in types.items()],
+    }
+
+
+def _expected(select: list[str], types: dict[str, Any]) -> list[tuple[str, str]]:
+    """The result columns a select list names for certain, in order, each with its type.
+
+    Upstream spells a column as the item wrote it: a lone name as written (`TYPE` stays `TYPE`),
+    an `AS` alias as declared (docs/upstream-facts.md). Any other item (a function call, `*`)
+    is named upstream and is not listed; `_visible` finds it in the rows. The type is the
+    schema's for a lone column, or for an alias of one, and `unknown` otherwise.
+    """
+    schema = {name.lower(): str(kind or "unknown") for name, kind in types.items()}
+    expected: dict[str, str] = {}
+    for index, item in enumerate(select):
+        expression = item.strip()
+        if index == 0 and expression.lower().startswith("distinct "):
+            expression = expression[len("distinct ") :].strip()
+        alias = _TRAILING_ALIAS.search(expression)
+        source = expression[: alias.start()].strip() if alias else expression
+        bare = _BARE_NAME.fullmatch(source)
+        column = (bare.group(1) or bare.group(2)) if bare else None
+        if alias:
+            name = alias.group(1).strip("`")
+        elif column is not None and column.lower() not in _SOQL_WORDS:
+            name = column
+        else:
+            continue
+        kind = schema.get(column.lower(), "unknown") if column is not None else "unknown"
+        expected.setdefault(name, kind)
+    return list(expected.items())
 
 
 _ALIAS = re.compile(r"\s+as\s+(`[^`]*`|[A-Za-z_]\w*)\s*$", re.IGNORECASE)
@@ -533,8 +592,8 @@ async def _run_soql(
 ) -> QueryResult:
     params = {"$query": soql}
     stream = await client.stream_rows(portal, dataset_id, params, max_rows=page_size)
-    names, types = _visible(stream, set())
-    rows = [_row(r, names) for r in stream.rows]
+    sized, page = _projector(stream, stream.rows, set())
+    columns_out, rows = page(len(stream.rows))
     used = _canonical(_referenced(*_soql_reads(soql)), columns)
     text_filters = _text_filters(
         _soql_where(soql),
@@ -544,7 +603,7 @@ async def _run_soql(
     )
     result = QueryResult(
         dataset_id=dataset_id,
-        columns=[ResultColumn(name=n, type=t) for n, t in zip(names, types, strict=True)],
+        columns=columns_out,
         rows=[],
         returned_rows=0,
         has_more=False,
@@ -560,7 +619,8 @@ async def _run_soql(
         result.effective_query = soql
 
     def settle(count: int) -> None:
-        _reset_page(result, rows[:count])
+        result.columns, emitted = page(count)
+        _reset_page(result, emitted)
         if stream.more or count < len(rows):
             result.truncated = True
             result.truncation_reason = "raw_soql_not_paged"
@@ -569,7 +629,7 @@ async def _run_soql(
                 f"{count}, or use clauses mode for cursor paging."
             )
 
-    _fit(result, rows, settle, portal.id)
+    _fit(result, sized, settle, portal.id)
     return result
 
 
@@ -578,9 +638,63 @@ async def _run_soql(
 # --------------------------------------------------------------------------
 
 
-def _visible(stream: RowStream, hidden: set[str]) -> tuple[list[str], list[str]]:
-    fields = stream.fields or (list(stream.rows[0]) if stream.rows else [])
-    types = stream.types if len(stream.types) == len(fields) else ["unknown"] * len(fields)
+def _projector(
+    stream: RowStream,
+    raw: list[dict[str, Any]],
+    hidden: set[str],
+    expected: list[tuple[str, str]] | None = None,
+    schema: list[tuple[str, str]] | None = None,
+) -> tuple[list[dict[str, Any]], Callable[[int], tuple[list[ResultColumn], list[dict[str, Any]]]]]:
+    """`page(count)`, the columns and rows of a page of the first `count` rows, and the rows
+    `_fit` sizes its first guess from.
+
+    With the field headers the columns are the same for every `count`. Without them they are
+    read from the page's own rows (`_visible`), so a page cut to the byte budget is not padded
+    with the columns of rows it left out; the guess then sizes each row by its own keys, which
+    never exceeds its padded size.
+    """
+
+    def page(count: int) -> tuple[list[ResultColumn], list[dict[str, Any]]]:
+        names, types = _visible(stream, raw[:count], hidden, expected, schema)
+        columns = [ResultColumn(name=n, type=t) for n, t in zip(names, types, strict=True)]
+        return columns, [_row(r, names) for r in raw[:count]]
+
+    if not stream.fields:
+        return [_row(r, [k for k in r if k not in hidden]) for r in raw], page
+    columns, rows = page(len(raw))
+    return rows, lambda count: (columns, rows[:count])
+
+
+def _visible(
+    stream: RowStream,
+    rows: list[dict[str, Any]],
+    hidden: set[str],
+    expected: list[tuple[str, str]] | None = None,
+    schema: list[tuple[str, str]] | None = None,
+) -> tuple[list[str], list[str]]:
+    """The result's columns and their types, from the `X-SODA2-Fields` and `-Types` headers.
+
+    Upstream sends neither header for a wide projection (docs/upstream-facts.md). The columns
+    are then the ones the select list names for certain (`expected`), followed by every other
+    key any of `rows` carries, in first-seen order. One row cannot stand for the page: SODA2 omits
+    null keys, so a column null in the first row would vanish from the rest (#103). A column
+    not in `expected` (the default projection, a function call, raw SoQL) that is null on the
+    whole page is not listed. `schema` is given for the default projection alone, whose row
+    keys are the schema's own columns: they take its order and types.
+    """
+    if stream.fields:
+        fields = stream.fields
+        types = stream.types if len(stream.types) == len(fields) else ["unknown"] * len(fields)
+    else:
+        found = dict(expected or [])
+        for row in rows:
+            for key in row:
+                found.setdefault(key, "unknown")
+        if schema is not None:
+            known = dict(schema)
+            rest = {k: v for k, v in found.items() if k not in known}
+            found = {k: known[k] for k in known if k in found} | rest
+        fields, types = list(found), list(found.values())
     pairs = [(f, t) for f, t in zip(fields, types, strict=True) if f not in hidden]
     return [p[0] for p in pairs], [p[1] for p in pairs]
 
