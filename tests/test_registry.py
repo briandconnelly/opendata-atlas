@@ -78,7 +78,7 @@ def test_by_alias_is_case_insensitive(empty_packs: Path):
     reg = load_registry(FIXTURE, empty_packs)
     assert reg.by_alias("ALPHA") is not None
     assert reg.by_alias("A.Example.GOV") is not None
-    assert reg.by_alias("alpha").identity.id == "a.example.gov"  # ty: ignore[unresolved-attribute]
+    assert reg.by_alias("alpha").identity.id == "a.example.gov"  # ty: ignore[missing-union-attribute]
     assert reg.by_alias("nope") is None
 
 
@@ -298,7 +298,7 @@ def test_write_registry_round_trips_through_load_registry(tmp_path: Path, empty_
     entries = {"a.example.gov": _entry("a.example.gov", ["alpha"], size=3)}
     br.write_registry(entries, out, date(2026, 10, 18))
     reg = load_registry(out, empty_packs)
-    assert reg.by_alias("alpha").identity.id == "a.example.gov"  # ty: ignore[unresolved-attribute]
+    assert reg.by_alias("alpha").identity.id == "a.example.gov"  # ty: ignore[missing-union-attribute]
     assert reg.entries["a.example.gov"].catalog_size == 3
     assert reg.version.startswith("2026-10-18-")
 
