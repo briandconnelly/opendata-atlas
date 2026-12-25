@@ -223,6 +223,15 @@ Output schemas share repeated objects as local `$defs` (docs/design.md, Tools 5)
 - Verified (2026-10-31, Claude Code 2.1.316, `claude -p` with `--strict-mcp-config` and only the server's tools): a session lists a tool whose `outputSchema` has a dangling `$ref`, but calling it fails with `Tool 'probe' has an invalid outputSchema: can't resolve reference #/$defs/Item from id #`; the same tool with the `$defs` entry present returns its result. Against this server at 19b61df, `atlas_search_datasets` (`{"portal": "seattle", "query": "fire 911"}`) and `atlas_describe_dataset` (`kzjm-xkqj`, `detail: "full"`) both succeed, their results holding every shared object (`DatasetSummary`; `Knowledge` on the dataset and a column; 5 `PlaceholderValue` rows). Claude Code resolves the server's shared `$defs` when it validates a result.
 - Verified (2026-10-31, codex-cli 0.166.0, `codex exec` read-only): the same two calls succeed. A tool with a dangling `$ref` in its `outputSchema` also succeeds, so Codex does not validate results against the output schema; a `$ref` cannot break a call there. A probe tool without `readOnlyHint` is refused under `approval_policy="never"` before any schema is read, so the control carries the hint, as this server's tools do.
 
+## MCP hosts and `$schema` (#112, 2026-12-25)
+
+Each session ran this server at 9c509c2 with `$schema` injected at the root of its tool schemas, and was asked to call `atlas_get_reference` and `atlas_search_datasets` (`{"portal": "seattle", "query": "fire 911"}`, whose output schema shares a `$defs` entry). Outcomes were read from the hosts' JSON event streams, not from the model's account. Claude Code 2.1.358 ran as `claude -p` with `--strict-mcp-config` and Haiku; codex-cli 0.180.0 as `codex exec` read-only.
+
+- Verified: with `https://json-schema.org/draft/2020-12/schema` on the input schemas alone, and on input and output schemas, both hosts list the tools and both calls succeed.
+- Verified: with an unknown dialect URI on both schemas, Claude Code dispatches the call and then fails it with `Tool 'atlas_get_reference' has an invalid outputSchema: JSON Schema declares an unsupported dialect`, naming 2020-12, 2019-09, draft-07 and draft-06 as supported. So it reads an output schema's `$schema`, and 2020-12 passing is evidence. Codex's calls succeed, so there the declaration does not block a call, whatever it says; whether Codex reads it is not known.
+- Verified: with an invalid input schema (`"type": "bogus"` at the root) neither host offers the server's tools to the model, so a schema a host rejects would have shown in these sessions.
+- Not probed: other hosts, and other versions of these two.
+
 ## Field headers on wide projections (#103, 2026-12-18)
 
 Probed with `curl` against `/resource/<id>.json`, no app token.

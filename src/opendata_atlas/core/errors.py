@@ -224,8 +224,9 @@ def map_upstream_error(  # noqa: PLR0911 - one return per upstream failure class
     headers = headers or {}
 
     upstream_code = _symbolic(body.get("code"))
-    if status == 403:
-        if token_configured and is_app_token_rejection(body):
+    if status in (401, 403):
+        # The app-token message has been observed only on 403, so a 401 never claims it (#110).
+        if status == 403 and token_configured and is_app_token_rejection(body):
             return AtlasError(
                 ErrorCode.APP_TOKEN_REJECTED,
                 "The configured Socrata application token was rejected.",

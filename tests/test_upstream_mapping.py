@@ -119,6 +119,34 @@ def test_generic_forbidden():
     assert "repair" not in err
 
 
+@pytest.mark.parametrize("endpoint", ["resource", "views", "catalog"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        None,
+        {"code": "query.soql.no-such-column", "message": "No such column: x"},
+        {"code": "query.compiler.malformed"},
+        {"code": "permission_denied", "message": "Invalid app_token specified"},
+    ],
+)
+def test_unauthorized_is_forbidden_whatever_the_body(body, endpoint):
+    """Synthetic: no portal has been observed returning 401 (#110). It is a refusal, ahead of
+    SoQL codes, and never blames the app token, a message observed only on 403."""
+    err = mapped(
+        401,
+        body,
+        {"Retry-After": "5"},
+        token_configured=True,
+        endpoint=endpoint,
+        dataset_id="kzjm-xkqj",
+        **PORTAL,
+    )
+    assert err["code"] == "upstream_forbidden"
+    assert err["temporary"] is False
+    assert err["retry_after_ms"] is None
+    assert "repair" not in err
+
+
 def test_rate_limited_reads_retry_after():
     err = mapped(429, {}, {"Retry-After": "12"})
     assert err["code"] == "rate_limited"

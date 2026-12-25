@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from opendata_atlas.core import budget
 from opendata_atlas.core import cursor as cursors
-from opendata_atlas.core.budget import fit, wire_size
+from opendata_atlas.core.budget import fit, payload_size, wire_size
 from opendata_atlas.core.context import reference_source
 from opendata_atlas.core.errors import AtlasError, ErrorCode, ErrorDetails, Repair
 from opendata_atlas.core.models import ReferenceEntry, ReferenceResult
@@ -348,15 +348,16 @@ def _portals(item_id: str | None) -> ReferenceResult:
     if item_id is not None:
         portal = resolve_portal(item_id, field="item_id")
         identity = portal.identity
-        return ReferenceResult(
+        result = ReferenceResult(
             topic="portals",
             uri=portal_uri(portal.id),
             title=f"{identity.name} ({portal.id})",
             summary=f"Identity, tier, knowledge by dataset, and guide index for {identity.name}.",
             version=CONTENT_VERSION,
-            body=portal_summary(portal),
             source=reference_source(portal),
         )
+        _fit_summary(result, portal)
+        return result
     enabled = allowed_ids()
     listed = [
         e.identity
@@ -398,8 +399,28 @@ def _validation_counts(portal: PortalContext, today: date) -> str:
     return "Claim `validation`: " + ", ".join(parts) + "."
 
 
-def portal_summary(portal: PortalContext) -> str:
-    """Markdown: identity, tier, datasets by knowledge level, and the guide index."""
+def _fit_summary(result: ReferenceResult, portal: PortalContext) -> None:
+    """Set the fullest summary body that fits the result budget (#113).
+
+    A body is never paged, so a list that does not fit becomes a count: the guides first,
+    since their own index pages through them, then the datasets, which nothing else lists.
+    """
+    for lists in ({}, {"list_guides": False}, {"list_guides": False, "list_datasets": False}):
+        result.body = portal_summary(portal, **lists)
+        # Read at call time so tests can lower the limit.
+        if payload_size(result) <= budget.RESULT_LIMIT:
+            return
+    # A defect, not a caller error: without the lists a summary is a few kilobytes.
+    raise AtlasError(ErrorCode.INTERNAL_ERROR, "A portal summary exceeds the result budget.")
+
+
+def portal_summary(
+    portal: PortalContext, *, list_guides: bool = True, list_datasets: bool = True
+) -> str:
+    """Markdown: identity, tier, datasets by knowledge level, and the guide index.
+
+    With `list_guides` or `list_datasets` false, that list is a count.
+    """
     ident = portal.identity
     where = ident.jurisdiction
     today = freshness.today()
@@ -432,13 +453,25 @@ def portal_summary(portal: PortalContext) -> str:
         ]
         for level in ("reviewed", "profiled", "none"):
             ids = [d for d, lv in levels.items() if lv == level]
-            if ids:
+            if ids and not list_datasets:
+                lines.append(
+                    f"- {level}: {len(ids)} datasets, too many to list here. "
+                    "atlas_search_datasets finds a dataset's id; atlas_describe_dataset reports "
+                    "its level."
+                )
+            elif ids:
                 lines.append(f"- {level}: " + ", ".join(_dataset(portal, d) for d in ids))
         lines.append(f"- Every other dataset: `none`. {_validation_counts(portal, today)}")
     else:
         lines.append("- No recorded knowledge: every dataset reports `none`.")
     lines += ["", "## Guides"]
-    if portal.guides:
+    if portal.guides and not list_guides:
+        lines.append(
+            f"- {len(portal.guides)} guides, too many to list here. "
+            f'atlas_get_reference({{"topic": "guides", "portal": "{portal.id}"}}) '
+            f"pages through them. Resource: {guide_uri(portal.id)}"
+        )
+    elif portal.guides:
         lines += [
             f"- `{g.guide_id}` ({g.dataset_id}): {g.title}. {guide_uri(portal.id, g.guide_id)}"
             for g in portal.guides
