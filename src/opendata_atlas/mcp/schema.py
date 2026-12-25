@@ -9,6 +9,13 @@ import json
 from typing import Any
 
 _DROP = frozenset({"title"})
+#: The dialect pydantic generates and MCP defaults to.
+_DIALECT = "https://json-schema.org/draft/2020-12/schema"
+
+
+def declare_dialect(schema: dict[str, Any]) -> dict[str, Any]:
+    """Name the dialect at the root of a finished tool schema [3.dialect] (#112)."""
+    return {"$schema": _DIALECT, **schema}
 
 
 def compact_schema(schema: Any) -> Any:

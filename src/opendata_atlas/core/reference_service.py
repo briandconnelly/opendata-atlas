@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from opendata_atlas.core import budget
 from opendata_atlas.core import cursor as cursors
-from opendata_atlas.core.budget import fit, wire_size
-from opendata_atlas.core.context import make_source
+from opendata_atlas.core.budget import fit, payload_size, wire_size
+from opendata_atlas.core.context import reference_source
 from opendata_atlas.core.errors import AtlasError, ErrorCode, ErrorDetails, Repair
 from opendata_atlas.core.models import ReferenceEntry, ReferenceResult
 from opendata_atlas.core.reference import (
@@ -53,6 +53,7 @@ def read(
     *,
     cursor: str | None = None,
     paged: bool = True,
+    item_param: Literal["item_id", "portal"] = "item_id",
 ) -> ReferenceResult:
     """`portal` is the resolved portal of topic guides; every other topic takes none.
 
@@ -61,11 +62,13 @@ def read(
 
     An entry list is packed to the result budget, whole entries only, and continues by
     `cursor`; a body is never paged. `paged=False` lists every entry (resources, which take
-    no cursor).
+    no cursor). `item_param` is the published parameter that carried `item_id`, for feedback.
     """
     offset, fingerprint = 0, None
     if cursor is not None:
-        offset, fingerprint = _restore(cursor, portal, topic, item_id=item_id)
+        offset, fingerprint = _restore(
+            cursor, portal, topic, item_id=item_id, item_param=item_param
+        )
     result = _read(portal, topic, item_id)
     if result.entries is not None:
         _page(result, portal, topic, offset, fingerprint, paged=paged)
@@ -78,7 +81,7 @@ def _read(portal: PortalContext | None, topic: str, item_id: str | None) -> Refe
     if topic == "portals":
         return _portals(item_id)
     table = topics(portal)
-    source = make_source(portal if topic == "guides" else None)
+    source = reference_source(portal if topic == "guides" else None)
     if topic == "index":
         listed = [t for t in table.values() if t.topic != "guides"]
         return ReferenceResult(
@@ -193,13 +196,15 @@ def _continue(
     )
 
 
-def _item_with_cursor(owner: str, owner_portal: str | None, cursor: str) -> AtlasError:
-    """`item_id` with a readable cursor; the repair continues the cursor's own walk."""
+def _item_with_cursor(
+    owner: str, owner_portal: str | None, cursor: str, item_param: str
+) -> AtlasError:
+    """An item with a readable cursor; the repair continues the cursor's own walk."""
     return AtlasError(
         ErrorCode.INVALID_ARGUMENT,
         f"Invalid argument combination for {_TOOL}.",
         details=ErrorDetails(
-            field="item_id",
+            field=item_param,
             reason="A cursor continues the topic's entries; repeat only topic and, for guides, "
             "portal.",
         ),
@@ -207,7 +212,7 @@ def _item_with_cursor(owner: str, owner_portal: str | None, cursor: str) -> Atla
             owner,
             owner_portal,
             cursor,
-            alternative="To read the item, omit cursor and keep item_id.",
+            alternative=f"To read the item, omit cursor and keep {item_param}.",
         ),
     )
 
@@ -231,7 +236,12 @@ def _mismatch(field: str, message: str, reason: str, repair: Repair) -> AtlasErr
 
 
 def _restore(
-    cursor: str, portal: PortalContext | None, topic: str, *, item_id: str | None
+    cursor: str,
+    portal: PortalContext | None,
+    topic: str,
+    *,
+    item_id: str | None,
+    item_param: str,
 ) -> tuple[int, str]:
     """Offset and entry-list fingerprint.
 
@@ -255,7 +265,7 @@ def _restore(
     ):
         raise _malformed(portal, topic)
     if item_id is not None:
-        raise _item_with_cursor(owner, owner_portal, cursor)
+        raise _item_with_cursor(owner, owner_portal, cursor, item_param)
     proceed = _continue(owner, owner_portal, cursor)
     if owner != topic:
         raise _mismatch(
@@ -338,15 +348,16 @@ def _portals(item_id: str | None) -> ReferenceResult:
     if item_id is not None:
         portal = resolve_portal(item_id, field="item_id")
         identity = portal.identity
-        return ReferenceResult(
+        result = ReferenceResult(
             topic="portals",
             uri=portal_uri(portal.id),
             title=f"{identity.name} ({portal.id})",
             summary=f"Identity, tier, knowledge by dataset, and guide index for {identity.name}.",
             version=CONTENT_VERSION,
-            body=portal_summary(portal),
-            source=make_source(portal),
+            source=reference_source(portal),
         )
+        _fit_summary(result, portal)
+        return result
     enabled = allowed_ids()
     listed = [
         e.identity
@@ -371,7 +382,7 @@ def _portals(item_id: str | None) -> ReferenceResult:
             )
             for ident in listed
         ],
-        source=make_source(None),
+        source=reference_source(None),
     )
 
 
@@ -388,8 +399,28 @@ def _validation_counts(portal: PortalContext, today: date) -> str:
     return "Claim `validation`: " + ", ".join(parts) + "."
 
 
-def portal_summary(portal: PortalContext) -> str:
-    """Markdown: identity, tier, datasets by knowledge level, and the guide index."""
+def _fit_summary(result: ReferenceResult, portal: PortalContext) -> None:
+    """Set the fullest summary body that fits the result budget (#113).
+
+    A body is never paged, so a list that does not fit becomes a count: the guides first,
+    since their own index pages through them, then the datasets, which nothing else lists.
+    """
+    for lists in ({}, {"list_guides": False}, {"list_guides": False, "list_datasets": False}):
+        result.body = portal_summary(portal, **lists)
+        # Read at call time so tests can lower the limit.
+        if payload_size(result) <= budget.RESULT_LIMIT:
+            return
+    # A defect, not a caller error: without the lists a summary is a few kilobytes.
+    raise AtlasError(ErrorCode.INTERNAL_ERROR, "A portal summary exceeds the result budget.")
+
+
+def portal_summary(
+    portal: PortalContext, *, list_guides: bool = True, list_datasets: bool = True
+) -> str:
+    """Markdown: identity, tier, datasets by knowledge level, and the guide index.
+
+    With `list_guides` or `list_datasets` false, that list is a count.
+    """
     ident = portal.identity
     where = ident.jurisdiction
     today = freshness.today()
@@ -422,13 +453,25 @@ def portal_summary(portal: PortalContext) -> str:
         ]
         for level in ("reviewed", "profiled", "none"):
             ids = [d for d, lv in levels.items() if lv == level]
-            if ids:
+            if ids and not list_datasets:
+                lines.append(
+                    f"- {level}: {len(ids)} datasets, too many to list here. "
+                    "atlas_search_datasets finds a dataset's id; atlas_describe_dataset reports "
+                    "its level."
+                )
+            elif ids:
                 lines.append(f"- {level}: " + ", ".join(_dataset(portal, d) for d in ids))
         lines.append(f"- Every other dataset: `none`. {_validation_counts(portal, today)}")
     else:
         lines.append("- No recorded knowledge: every dataset reports `none`.")
     lines += ["", "## Guides"]
-    if portal.guides:
+    if portal.guides and not list_guides:
+        lines.append(
+            f"- {len(portal.guides)} guides, too many to list here. "
+            f'atlas_get_reference({{"topic": "guides", "portal": "{portal.id}"}}) '
+            f"pages through them. Resource: {guide_uri(portal.id)}"
+        )
+    elif portal.guides:
         lines += [
             f"- `{g.guide_id}` ({g.dataset_id}): {g.title}. {guide_uri(portal.id, g.guide_id)}"
             for g in portal.guides

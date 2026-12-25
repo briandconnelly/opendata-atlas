@@ -36,7 +36,7 @@ from opendata_atlas.core.models import (
     SearchResult,
 )
 from opendata_atlas.mcp.result import success
-from opendata_atlas.mcp.schema import compact_output_schema, compact_schema
+from opendata_atlas.mcp.schema import compact_output_schema, compact_schema, declare_dialect
 from opendata_atlas.portals.registry import load_registry
 from opendata_atlas.portals.resolve import resolve_portal
 
@@ -412,9 +412,12 @@ async def atlas_get_reference(
     """
     arguments.check_reference(locals())
     context = resolve_portal(portal) if portal is not None else None
+    item_param: Literal["item_id", "portal"] = "item_id"
     if topic == "portals" and context is not None:
-        context, item_id = None, context.id
-    result = reference_service.read(context, topic or "index", item_id, cursor=cursor)
+        context, item_id, item_param = None, context.id, "portal"
+    result = reference_service.read(
+        context, topic or "index", item_id, cursor=cursor, item_param=item_param
+    )
     return success(result)
 
 
@@ -434,9 +437,9 @@ def register_tools(mcp: FastMCP) -> None:
             title=title,
             meta=LIFECYCLE_META,
             annotations=hints,
-            output_schema=compact_output_schema(output_model.model_json_schema()),
+            output_schema=declare_dialect(compact_output_schema(output_model.model_json_schema())),
         )
         # The server turns FastMCP's serve-time dereferencing off so output schemas keep their
         # shared `$defs` (#66); input schemas are inlined here instead [3.portable-schema].
-        tool.parameters = compact_schema(dereference_refs(tool.parameters))
+        tool.parameters = declare_dialect(compact_schema(dereference_refs(tool.parameters)))
         mcp.add_tool(tool)

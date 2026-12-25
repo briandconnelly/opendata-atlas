@@ -40,6 +40,10 @@ An agent-friendly MCP server for Socrata open-data portals, forked from `seattle
 - `.agents/skills/` (which `.claude/skills` links to) holds vendored copies of the `agent-friendly-mcp`, `agent-friendly-docs`, `agent-friendly-github` and `separating-context-from-constraints` skills from https://github.com/briandconnelly/skills; each `SKILL.md`'s `metadata` names its upstream path and tree, so update one by recopying it from upstream. They are not shipped in the wheel, sdist or bundle.
 - `tests/test_curation_skill.py` runs `skills/curate-portal/SKILL.md` headless (`ATLAS_CURATION_HOST`: `claude` or `codex`). It is opt-in: it skips unless `ATLAS_RUN_CURATION=1` is set with `--run-integration`, so the live and drift runs never start it.
 
+## Code Review Rules
+
+When reviewing a change, read `REVIEW.md` at the repository root and follow it. It sets severity, the evidence a finding needs, what to check that CI cannot, and what is not a finding.
+
 ## Where to look
 
 - Development commands, tests and pull requests: `CONTRIBUTING.md`.

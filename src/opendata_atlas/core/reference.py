@@ -176,7 +176,7 @@ CAPABILITIES = f"""\
 - Transport: stdio. Protocol: MCP 2026-07-28, compatible with 2025-11-25; no extensions required. Long-running tasks: not used.
 - Completion: `completion/complete` completes the resource templates' `{{portal}}` (ids and aliases), `{{section_id}}`, and `{{guide_id}}` once `portal` is among the context arguments; at most 100 values, with `total` and `hasMore`.
 - Auth: none required. An operator may set SOCRATA_APP_TOKEN; a rejected token is reported as `app_token_rejected`, never silently dropped. An operator may restrict the portal set; a portal outside it is `portal_not_enabled`.
-- Stability: preview ({__version__}), also on each tool, resource and template as `_meta["opendata-atlas/lifecycle"]`. Before 1.0, a minor release may change the tool surface; CHANGELOG.md records every change.
+- Stability: preview ({__version__}), also on each tool, resource and template as `_meta["opendata-atlas/lifecycle"]`. Before 1.0, a minor release may change the tool surface without a deprecation period. From 1.0, a deprecated capability stays available and discoverable for at least 90 days and at least two later minor releases, whichever takes longer, and is removed only in a major release after that. CHANGELOG.md records every change.
 """
 
 
@@ -298,7 +298,6 @@ ERROR_EXAMPLES: dict[ErrorCode, dict[str, Any]] = {
         "details": {
             "reason": "Use API field names from the dataset schema.",
             "upstream_code": "query.soql.no-such-column",
-            "position": {"line": 1, "column": 8},
         },
         "temporary": False,
         "retry_after_ms": None,
@@ -331,7 +330,7 @@ ERROR_EXAMPLES: dict[ErrorCode, dict[str, Any]] = {
         "message": "The upstream service rejected the query.",
         "details": {
             "reason": "Check the query against the SoQL reference.",
-            "upstream_code": "query.soql.type-mismatch",
+            "upstream_code": "query.compiler.malformed",
             "position": {"line": 1, "column": 22},
         },
         "temporary": False,
@@ -534,7 +533,7 @@ No credentials are required. An operator may set SOCRATA_APP_TOKEN in the server
 
 - Missing token: requests run anonymously in Socrata's shared per-IP pool.
 - Rejected token (`app_token_rejected`): the operator must replace or remove SOCRATA_APP_TOKEN and restart the server. The server never silently retries anonymously. An agent cannot repair this; tell the user.
-- Other refusals (`upstream_forbidden`): the dataset itself is not publicly readable.
+- Other refusals (`upstream_forbidden`): upstream refused the request. On a call naming a dataset, it is probably not publicly readable; on a search, the catalog refused.
 """
 
 
@@ -567,7 +566,7 @@ Two modes in atlas_query_dataset:
 - soql: one full SoQL statement in `soql`, run verbatim and not paged.
 
 Quoting: strings in single quotes (`type = 'Aid Response'`); double a quote to escape it. Column names are API field names from atlas_describe_dataset, not display names; backtick one named like a keyword (`` `group` ``), or upstream rejects the query.
-Errors: an unknown column returns `no_such_column`; any other `query.soql.*` rejection returns `soql_syntax_error` with the upstream code and, when given, the position.""",
+Errors: an unknown column returns `no_such_column`; any other `query.soql.*` rejection, and a query upstream cannot parse (`query.compiler.malformed`), returns `soql_syntax_error` with the upstream code. In soql mode, a parse failure also gives the `position` in your `soql` when upstream states it.""",
     ),
     Document(
         "filtering",

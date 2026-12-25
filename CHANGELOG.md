@@ -9,6 +9,18 @@ All notable changes to this project are documented here. The format follows [Kee
 - `atlas_query_dataset` no longer drops values when upstream omits the `X-SODA2-Fields` header, as it does for a wide projection: the result's columns were taken from the first row alone, so a column that was null there vanished from every later row of the page. They are now the columns `select` names plus every key a row of the page carries, with schema types where known, and are read from the rows the page keeps after it is cut to the byte budget. The SoQL `paging` reference says that such a result's `columns` can differ between pages (#103). No tool schema change.
 - A keyset page whose last row has no `:id` fails with `upstream_unavailable` instead of returning a cursor that repeated the same page as `consistency: "stable"` (#104).
 - An aggregate function's name inside a string literal in `select` (`'count(' AS label`) no longer switches a row query from keyset paging to unordered offset paging (#105).
+- A query upstream cannot parse (`query.compiler.malformed`: an incomplete clause, or an unquoted column named like a keyword) is `soql_syntax_error` with the `read_syntax` repair, instead of `invalid_argument` with none. In soql mode `details.position` gives the line and column in your `soql` when upstream states them.
+- `atlas_query_dataset` no longer returns a `details.position` for `query.soql.*` errors in soql mode: it indexed the query as Socrata rewrote it (column 301 for a 16-character query on a derived view).
+- `atlas_get_reference` with topic `portals`, `portal` and `cursor` names `portal` in `details.field` and in the repair's `alternative`, not `item_id`, which the call did not send.
+- The `errors/authentication` reference no longer says every `upstream_forbidden` means the dataset is not public; a search can be refused by the catalog.
+- An upstream HTTP 401 is `upstream_forbidden` instead of `invalid_argument` or, when its body carried a SoQL code, a SoQL error. No portal has been observed returning 401 (#110).
+- A portal summary (topic `portals` with an item, and its resource) stays within the result budget however large the pack: a guide list that does not fit becomes a count and the guides-index call, and a dataset list that does not fit becomes a count per level. No current portal's summary changes (#113).
+
+### Changed
+
+- The capability summary states the deprecation window: from 1.0, a deprecated capability stays available for at least 90 days and at least two later minor releases, and is removed only in a major release. Before 1.0 there is still no deprecation period (#111).
+- Tool surface: output schemas no longer advertise values the tools never return: every `source` field but `request_id` on `atlas_find_portals`, `source.retrieved_at` on `atlas_get_reference`, and `ok` in `atlas_query_dataset`'s `coverage_warnings[].reliability`. Successful results are unchanged. `tests/snapshots/tools_list.json` is regenerated; `tools/list` went from 24,134 to 23,693 bytes.
+- Tool surface: every tool's input and output schema declares its dialect with a root `$schema` (JSON Schema 2020-12). No call or result changes. `tests/snapshots/tools_list.json` is regenerated; `tools/list` is 24,263 of its 24,576 bytes (#112).
 
 ## [0.3.0] - 2026-10-31
 
