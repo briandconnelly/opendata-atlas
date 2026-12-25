@@ -200,8 +200,9 @@ def _advertise_fixed_surface(mcp: FastMCP) -> None:
 
     FastMCP registers prompt and `logging/setLevel` handlers on every server (the SDK
     derives each capability from its handler; this server never sends a log message to
-    the client), turns on every listChanged for
-    legacy clients, and adds the `io.modelcontextprotocol/ui` extension to the modern
+    the client), turns on every listChanged for legacy clients, serves
+    `subscriptions/listen` (from which the SDK derives listChanged and resource
+    subscribe for modern clients), and adds the `io.modelcontextprotocol/ui` extension to the modern
     capabilities unconditionally; this server serves no UI resource. The SDK has no
     public way to undo any of these, so this reaches into the low-level server. It also
     sets `serverInfo.title`, which FastMCP's constructor does not take.
@@ -209,7 +210,7 @@ def _advertise_fixed_surface(mcp: FastMCP) -> None:
     """
     low_level = mcp._mcp_server
     low_level.title = SERVER_TITLE
-    for method in ("prompts/list", "prompts/get", "logging/setLevel"):
+    for method in ("prompts/list", "prompts/get", "logging/setLevel", "subscriptions/listen"):
         low_level._request_handlers.pop(method, None)
     low_level.notification_options = NotificationOptions()
 
