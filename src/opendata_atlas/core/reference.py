@@ -176,7 +176,7 @@ CAPABILITIES = f"""\
 - Transport: stdio. Protocol: MCP 2026-07-28, compatible with 2025-11-25; no extensions required. Long-running tasks: not used.
 - Completion: `completion/complete` completes the resource templates' `{{portal}}` (ids and aliases), `{{section_id}}`, and `{{guide_id}}` once `portal` is among the context arguments; at most 100 values, with `total` and `hasMore`.
 - Auth: none required. An operator may set SOCRATA_APP_TOKEN; a rejected token is reported as `app_token_rejected`, never silently dropped. An operator may restrict the portal set; a portal outside it is `portal_not_enabled`.
-- Stability: preview ({__version__}), also on each tool, resource and template as `_meta["opendata-atlas/lifecycle"]`. Before 1.0, a minor release may change the tool surface; CHANGELOG.md records every change.
+- Stability: preview ({__version__}), also on each tool, resource and template as `_meta["opendata-atlas/lifecycle"]`. Before 1.0, a minor release may change the tool surface without a deprecation period. From 1.0, a deprecated capability stays available and discoverable for at least 90 days and at least two later minor releases, whichever takes longer, and is removed only in a major release after that. CHANGELOG.md records every change.
 """
 
 
