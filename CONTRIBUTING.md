@@ -68,7 +68,7 @@ uv run python evals/report.py evals-out --answers
 
 ## Pull requests
 
-Follow the branch, commit and changelog rules in [AGENTS.md](AGENTS.md) (Branching and commits); they apply to people and agents alike. The pull request template lists the checks a PR states. The maintainer reviews and merges.
+Follow the branch, commit and changelog rules in [AGENTS.md](AGENTS.md) (Branching and commits); they apply to people and agents alike. The pull request template lists the checks a PR states, and [REVIEW.md](REVIEW.md) says what a review looks for. The maintainer reviews and merges.
 
 ## Releasing
 
