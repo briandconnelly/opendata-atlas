@@ -223,6 +223,15 @@ Output schemas share repeated objects as local `$defs` (docs/design.md, Tools 5)
 - Verified (2026-10-31, Claude Code 2.1.316, `claude -p` with `--strict-mcp-config` and only the server's tools): a session lists a tool whose `outputSchema` has a dangling `$ref`, but calling it fails with `Tool 'probe' has an invalid outputSchema: can't resolve reference #/$defs/Item from id #`; the same tool with the `$defs` entry present returns its result. Against this server at 19b61df, `atlas_search_datasets` (`{"portal": "seattle", "query": "fire 911"}`) and `atlas_describe_dataset` (`kzjm-xkqj`, `detail: "full"`) both succeed, their results holding every shared object (`DatasetSummary`; `Knowledge` on the dataset and a column; 5 `PlaceholderValue` rows). Claude Code resolves the server's shared `$defs` when it validates a result.
 - Verified (2026-10-31, codex-cli 0.166.0, `codex exec` read-only): the same two calls succeed. A tool with a dangling `$ref` in its `outputSchema` also succeeds, so Codex does not validate results against the output schema; a `$ref` cannot break a call there. A probe tool without `readOnlyHint` is refused under `approval_policy="never"` before any schema is read, so the control carries the hint, as this server's tools do.
 
+## MCP hosts and `$schema` (#112, 2026-12-25)
+
+Each session ran this server at 9c509c2 with `$schema` injected at the root of its tool schemas, and was asked to call `atlas_get_reference` and `atlas_search_datasets` (`{"portal": "seattle", "query": "fire 911"}`, whose output schema shares a `$defs` entry). Outcomes were read from the hosts' JSON event streams, not from the model's account. Claude Code 2.1.358 ran as `claude -p` with `--strict-mcp-config` and Haiku; codex-cli 0.180.0 as `codex exec` read-only.
+
+- Verified: with `https://json-schema.org/draft/2020-12/schema` on the input schemas alone, and on input and output schemas, both hosts list the tools and both calls succeed.
+- Verified: with an unknown dialect URI on both schemas, Claude Code dispatches the call and then fails it with `Tool 'atlas_get_reference' has an invalid outputSchema: JSON Schema declares an unsupported dialect`, naming 2020-12, 2019-09, draft-07 and draft-06 as supported. So it reads an output schema's `$schema`, and 2020-12 passing is evidence. Codex's calls succeed, so there the declaration does not block a call, whatever it says; whether Codex reads it is not known.
+- Verified: with an invalid input schema (`"type": "bogus"` at the root) neither host offers the server's tools to the model, so a schema a host rejects would have shown in these sessions.
+- Not probed: other hosts, and other versions of these two.
+
 ## Field headers on wide projections (#103, 2026-12-18)
 
 Probed with `curl` against `/resource/<id>.json`, no app token.
@@ -232,3 +241,11 @@ Probed with `curl` against `/resource/<id>.json`, no app token.
 - Verified: rows omit null keys and differ in the keys they carry. On `vw9i-7mzq` with `$limit=50`, the first row has 86 keys, the 50 rows have 195 distinct keys between them, and 49 rows carry a key the first lacks.
 - Verified: a result key is spelled as the select item wrote it. On `kzjm-xkqj`: `TYPE` returns key `TYPE`; `` `Type` `` returns `Type`; `type AS MyAlias` returns `MyAlias`; ``address as `My_Addr` `` returns `My_Addr`; `date_trunc_ym(datetime)` returns `date_trunc_ym_datetime`, `upper(type)` `upper_type` and `count(*)` `count`; `*` returns the schema's columns and its `:@computed_region_*` columns. A backtick alias containing a space (`` `My Addr` ``) is HTTP 400 `query.compiler.malformed`.
 - Not observed: a live page of two or more rows that lost a value to the first-row inference #103 fixes. Through the engine at `40627f9`, the default projection of `vw9i-7mzq` fits one row per page, and those of `twrw-chuq`, `dw27-rash`, `2dn2-x66j`, `uq7m-95z8`, `s3k6-pzi2` and data.wa.gov `q57g-ay7d` fail with `row_too_large`. The loss is reproduced offline (`tests/test_query.py`).
+
+## SoQL error positions (2026-12-25)
+
+`GET /resource/<id>.json?$query=...`, no app token, each query run once on data.seattle.gov `kzjm-xkqj` (a derived view), data.cityofchicago.org `ijzp-q8t2`, data.lacity.org `k7nn-b2ep`, data.kingcounty.gov `j56h-zgnm` and data.cityofnewyork.us `erm2-nwe9`.
+
+- Verified: a query Socrata cannot parse is HTTP 400 `query.compiler.malformed` on all five, with the caller's query verbatim in `data.query` and quoted in `message`. For `SELECT :id WHERE LIMIT 1` the message goes on "at line 1 character 18: Expected an expression", and with a newline before `WHERE`, "at line 2 character 7": it indexes the query as sent. `data.position` is `{}`.
+- Verified: an unexpected character (`` SELECT `a b` ``) or an unclosed string is the same code with no `data.position` and no line or character number, only a caret drawing in the message.
+- Verified: a `query.soql.*` error (`no-such-column`, `no-such-function`) carries `data.position` as `row`, `column` and `line`, and `line` is Socrata's rewritten query. On the four other tables it is the query with backticks and aliases added and newlines removed; on Seattle's view the parent's select and a pipe come first, so `SELECT nosuchcol LIMIT 1` reports column 301.

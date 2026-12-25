@@ -12,7 +12,7 @@ from opendata_atlas.constants import FIND_PORTALS_DEFAULT_PAGE_SIZE
 from opendata_atlas.core import budget
 from opendata_atlas.core import cursor as cursors
 from opendata_atlas.core.budget import fit, wire_size
-from opendata_atlas.core.context import make_source
+from opendata_atlas.core.context import request_source
 from opendata_atlas.core.errors import AtlasError, ErrorCode, ErrorDetails, Repair
 from opendata_atlas.core.models import FindPortalsResult, PortalCandidate
 from opendata_atlas.portals.resolve import allowed_ids
@@ -184,7 +184,7 @@ def find_portals(
         candidates=[],
         has_more=False,
         registry_version=registry.version,
-        source=make_source(None),
+        source=request_source(),
     )
     saved_state: dict[str, Any] = {
         "q": query,

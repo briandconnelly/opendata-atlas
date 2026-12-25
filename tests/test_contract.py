@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 
+import pytest
+
 from opendata_atlas.constants import TOOL_PREFIX, TOOLS_LIST_BYTE_BUDGET
 from tests.conftest import JSONRPC_FRAME, compact_json, framed_size, wire
 
@@ -95,6 +97,15 @@ def test_input_schemas_are_closed_and_union_free(tools_list):
                 assert node.get("additionalProperties") is False, tool["name"]
 
 
+def test_every_schema_declares_its_dialect_once_at_the_root(tools_list):
+    """[3.dialect] (#112): the dialect pydantic generates, on both schemas of every tool."""
+    for tool in tools_list["tools"]:
+        for key in ("inputSchema", "outputSchema"):
+            schema = tool[key]
+            assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema", tool["name"]
+            assert sum("$schema" in node for node in _walk(schema)) == 1, (tool["name"], key)
+
+
 def test_output_schemas_open_at_top_closed_below(tools_list):
     for tool in tools_list["tools"]:
         schema = tool["outputSchema"]
@@ -156,3 +167,31 @@ def test_shared_output_schemas_expand_to_the_inlined_schema():
         assert "$defs" not in inlined and _refs(inlined) == [], model.__name__
         assert dereference_refs(served) == inlined, model.__name__
     assert shared, "known positive: some model has a repeated object"
+
+
+def _output(tools_list, name: str) -> dict:
+    return next(t["outputSchema"] for t in tools_list["tools"] if t["name"] == name)
+
+
+@pytest.mark.parametrize(
+    ("tool", "fields"),
+    [
+        ("atlas_find_portals", {"request_id"}),
+        (
+            "atlas_get_reference",
+            {"request_id", "portal", "now_local", "now_weekday", "now_local_reason"},
+        ),
+    ],
+)
+def test_source_advertises_only_populated_fields(tools_list, tool: str, fields: set[str]):
+    """[3.advertised-fields]: these tools read nothing upstream, so no `retrieved_at`."""
+    source = _output(tools_list, tool)["properties"]["source"]
+    assert set(source["properties"]) == fields
+    assert source["additionalProperties"] is False
+
+
+def test_coverage_warning_never_advertises_ok(tools_list):
+    """[3.advertised-fields]: an `ok` field raises no warning."""
+    warnings = _output(tools_list, "atlas_query_dataset")["properties"]["coverage_warnings"]
+    reliability = warnings["items"]["properties"]["reliability"]
+    assert reliability["enum"] == ["partial", "unreliable", "unknown"]

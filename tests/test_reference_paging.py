@@ -6,6 +6,7 @@ Fixtures: a portal with 100 guides, and a registry whose portals index lists 300
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -84,6 +85,91 @@ def test_hundred_guides_portal_summary_fits(
     for guide in hundred.guides:
         assert f"`{guide.guide_id}`" in result.body
     assert payload_size(result) <= RESULT_LIMIT
+
+
+def _claims(count: int) -> list[Any]:
+    """`count` datasets, each with one claim: only the dataset list grows."""
+    model = next(c for c in SEATTLE_CONTEXT.pack.claims if c.scope.dataset)
+    return [
+        model.model_copy(
+            update={
+                "id": f"synthetic-{i}",
+                "scope": model.scope.model_copy(update={"dataset": f"d{i:03d}-abcd"}),
+            }
+        )
+        for i in range(count)
+    ]
+
+
+def _oversized(guides: int, datasets: int) -> PortalContext:
+    pack = SEATTLE_CONTEXT.pack
+    if datasets:
+        pack = pack.model_copy(update={"claims": _claims(datasets)})
+    # Quotes and non-ASCII: the limit counts escaped UTF-8 bytes, not characters.
+    listed = [replace(_guide(i), title=f'Guía "{i}" '.ljust(60, "é")) for i in range(guides)]
+    return replace(SEATTLE_CONTEXT, pack=pack, guides=tuple(listed), checks={})
+
+
+async def _summary(client, monkeypatch: pytest.MonkeyPatch, portal: PortalContext) -> str:
+    """The summary as the tool serves it, checked for size and against the resource."""
+    from opendata_atlas.mcp import resources as served
+
+    monkeypatch.setattr(reference_service, "resolve_portal", lambda *a, **k: portal)
+    monkeypatch.setattr(served, "resolve_portal", lambda *a, **k: portal)
+    result = wire(
+        await client.call_tool_mcp("atlas_get_reference", {"topic": "portals", "item_id": "x"})
+    )
+    assert result["isError"] is False, result["structuredContent"]
+    out = result["structuredContent"]
+    assert len(json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode()) <= RESULT_LIMIT
+    contents = await client.read_resource(f"opendata-atlas://portals/{portal.id}")
+    assert contents[0].text == out["body"]
+    return out["body"]
+
+
+async def test_oversized_guide_list_becomes_a_count_and_the_index_call(client, monkeypatch):
+    """#113: the guides go first; the datasets, which fit, stay listed."""
+    portal = _oversized(guides=300, datasets=0)
+    body = await _summary(client, monkeypatch, portal)
+    assert "synthetic-guide-" not in body
+    call = f'atlas_get_reference({{"topic": "guides", "portal": "{portal.id}"}})'
+    assert f"- 300 guides, too many to list here. {call} pages through them." in body
+    assert "`kzjm-xkqj`" in body
+    # The named call reaches every guide the summary left out.
+    assert _ids(_walk(portal, "guides")) == [g.guide_id for g in portal.guides]
+
+
+@pytest.mark.parametrize("guides", [0, 300])
+async def test_oversized_dataset_list_becomes_counts_by_level(client, monkeypatch, guides: int):
+    portal = _oversized(guides=guides, datasets=900)
+    body = await _summary(client, monkeypatch, portal)
+    assert "-abcd`" not in body
+    counted = [int(n) for n in re.findall(r"^- \w+: (\d+) datasets, too many", body, re.MULTILINE)]
+    assert sum(counted) == 900
+    assert "atlas_search_datasets finds a dataset's id" in body
+    assert "Claim `validation`: 900 `unchecked`." in body
+    assert ("- No guides for this portal." in body) is (guides == 0)
+
+
+def test_summary_switches_to_counts_only_past_the_limit(monkeypatch: pytest.MonkeyPatch):
+    """At the exact limit the full list is served, unchanged; one byte less drops the guides."""
+    portal = _oversized(guides=20, datasets=0)
+    monkeypatch.setattr(reference_service, "resolve_portal", lambda *a, **k: portal)
+    full = reference_service.read(None, "portals", portal.id)
+    assert full.body == reference_service.portal_summary(portal)
+    size = payload_size(full)
+    monkeypatch.setattr(reference_service.budget, "RESULT_LIMIT", size)
+    assert reference_service.read(None, "portals", portal.id).body == full.body
+    monkeypatch.setattr(reference_service.budget, "RESULT_LIMIT", size - 1)
+    cut = reference_service.read(None, "portals", portal.id)
+    assert "- 20 guides, too many to list here." in (cut.body or "")
+
+
+def test_summary_that_cannot_fit_fails(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(reference_service.budget, "RESULT_LIMIT", 100)
+    with pytest.raises(AtlasError) as caught:
+        reference_service.read(None, "portals", SEATTLE_CONTEXT.id)
+    assert caught.value.envelope.code == ErrorCode.INTERNAL_ERROR
 
 
 async def test_hundred_guides_pages_fit_the_modern_wire(
@@ -317,6 +403,19 @@ def test_item_id_with_cursor_repairs_to_the_cursors_own_walk(hundred: PortalCont
     assert envelope.details.field == "item_id"
     assert envelope.repair.arguments == {"topic": "guides", "portal": hundred.id, "cursor": token}
     assert reference_service.read(hundred, "guides", None, cursor=token).entries
+
+
+@pytest.mark.parametrize("sent", ["item_id", "portal"])
+async def test_portals_item_with_cursor_names_the_parameter_sent(client, sent: str):
+    """`portal` is a synonym for `item_id` on topic portals (#61); feedback names the one sent."""
+    entries = reference_service.read(None, "portals", None, paged=False).entries or []
+    token = _mint("portals", None, entries)
+    args = {"topic": "portals", sent: "seattle", "cursor": token}
+    envelope = wire(await client.call_tool_mcp("atlas_get_reference", args))["structuredContent"]
+    assert envelope["code"] == "invalid_argument"
+    assert envelope["details"]["field"] == sent
+    assert envelope["repair"]["arguments"] == {"topic": "portals", "cursor": token}
+    assert envelope["repair"]["alternative"].endswith(f"omit cursor and keep {sent}.")
 
 
 def test_item_id_with_undecodable_cursor_is_malformed():

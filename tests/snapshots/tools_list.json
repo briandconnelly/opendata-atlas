@@ -15,6 +15,7 @@
       },
       "description": "Find portals by place name; the portal id it returns goes in every other tool's `portal`.\n\nCall this before any tool that takes `portal` when you lack its id.\nIt never picks a portal for you: an ambiguous place returns every candidate, told apart\nby jurisdiction.level (a city portal and its county portal can both match).\nWhen candidates differ in jurisdiction.level, ask the user which they mean, unless the\nrequest already says.\nCandidates are ordered by match (alias, name, place_name, host), then tier, then id.\nNo match is an empty candidates list, not an error.\nWith cursor, send only cursor and optionally page_size.\nExample: {\"query\": \"Chicago\"}. Reads the shipped registry; no network call.",
       "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "country": {
@@ -65,6 +66,7 @@
       },
       "name": "atlas_find_portals",
       "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "candidates": {
@@ -153,52 +155,7 @@
           "source": {
             "additionalProperties": false,
             "properties": {
-              "now_local": {
-                "type": "string"
-              },
-              "now_local_reason": {
-                "enum": [
-                  "multi_zone",
-                  "unknown"
-                ]
-              },
-              "now_weekday": {
-                "type": "string"
-              },
-              "portal": {
-                "additionalProperties": false,
-                "properties": {
-                  "alias": {
-                    "type": "string"
-                  },
-                  "id": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "tier": {
-                    "enum": [
-                      "generic",
-                      "profiled",
-                      "curated"
-                    ]
-                  },
-                  "timezone": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name",
-                  "tier"
-                ],
-                "type": "object"
-              },
               "request_id": {
-                "type": "string"
-              },
-              "retrieved_at": {
                 "type": "string"
               }
             },
@@ -233,6 +190,7 @@
       },
       "description": "Find a portal's datasets by topic. Call when you lack a dataset id.\n\nResults are candidates: match_evidence lists the query words each one's metadata\nlacks. Only queryability \"supported\" can be described or queried; a tabular search\nalso returns up to 3 external_matches, which cannot.\nIllustrative example: {\"portal\": \"example-city\", \"query\": \"fire 911\"}. Typically 1-3 s.",
       "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "asset_scope": {
@@ -340,6 +298,7 @@
             "type": "object"
           }
         },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "datasets": {
@@ -526,6 +485,7 @@
       },
       "description": "Decide whether and how to query a dataset: columns, live row count, data_coverage\n(actual time range), place fields for \"in <area>\" questions (with reliability),\nand geo columns for `near`.\n\nCall before querying a dataset whose columns you do not know.\nFor area questions, use detail=\"full\".\nFilter a place field on its `value`, never its label; an area may span several values.\nIllustrative example: {\"portal\": \"example-city\", \"dataset_id\": \"abcd-1234\", \"detail\": \"full\"}.\nWith column_cursor, send only portal, dataset_id, column_query, detail, column_cursor.\nTypically 1-3 s; fails with query_timeout after 30 s.",
       "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "column_cursor": {
@@ -633,6 +593,7 @@
             "type": "object"
           }
         },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "columns": {
@@ -1092,6 +1053,7 @@
       },
       "description": "Run a bounded read or aggregate on one dataset; paging stops at 10,000 rows.\n\nFor counts and breakdowns, use count(*) with group_by, not row paging.\nWith cursor, send only portal, dataset_id, cursor, and optionally page_size or detail.\nFor all rows, give the user download_url (clauses mode, detail=\"full\") instead of paging.\nHonor coverage_warnings and knowledge_notice in the answer; take relative dates from\nsource.now_local.\nIllustrative example: {\"portal\": \"example-city\", \"dataset_id\": \"abcd-1234\",\n\"select\": [\"type\", \"count(*) AS n\"], \"group_by\": [\"type\"], \"order_by\": [\"n DESC\"]}.\nTypically 1-5 s; fails with query_timeout after 30 s.",
       "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "cursor": {
@@ -1228,6 +1190,7 @@
       },
       "name": "atlas_query_dataset",
       "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "columns": {
@@ -1268,7 +1231,6 @@
                 },
                 "reliability": {
                   "enum": [
-                    "ok",
                     "partial",
                     "unreliable",
                     "unknown"
@@ -1465,6 +1427,7 @@
       },
       "description": "Read the server's reference: capability summary, portals, dataset guides, SoQL help,\nerror catalog, and tier definitions. Call with no arguments for the index.\n\nIf your client did not show you the server instructions, read topic capabilities before\nyour first query.\nExample: {\"topic\": \"soql\", \"item_id\": \"dates\"}.\nWith cursor, repeat only topic and, for guides, portal.",
       "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "cursor": {
@@ -1501,6 +1464,7 @@
       },
       "name": "atlas_get_reference",
       "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": true,
         "properties": {
           "body": {
@@ -1588,9 +1552,6 @@
                 "type": "object"
               },
               "request_id": {
-                "type": "string"
-              },
-              "retrieved_at": {
                 "type": "string"
               }
             },

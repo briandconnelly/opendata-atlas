@@ -209,6 +209,18 @@ def test_readme_status_matches_capability_tier():
     assert status.group(1) == stability.group(1)
 
 
+def test_deprecation_window_is_served_and_matches_the_design():
+    """[9.deprecation-semantics]: the window is published where agents read it (#111)."""
+    window = (
+        "From 1.0, a deprecated capability stays available and discoverable for at least 90 days "
+        "and at least two later minor releases, whichever takes longer, and is removed only in a "
+        "major release after that."
+    )
+    stability = next(x for x in CAPABILITIES.splitlines() if x.startswith("- Stability:"))
+    assert window in stability
+    assert window in (ROOT / "docs" / "design.md").read_text()
+
+
 def test_rehearsal_names_a_second_check_heredoc(rehearsal, workflow):
     doubled = workflow + "\n          python - <<'PY'\n          print(1)\n          PY\n"
     with pytest.raises(ValueError, match="version-check"):
