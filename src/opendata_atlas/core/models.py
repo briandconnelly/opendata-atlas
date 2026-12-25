@@ -47,12 +47,21 @@ class SourcePortal(Closed):
     timezone: str | None = None
 
 
-class Source(Closed):
+#: Comments, not docstrings: pydantic publishes a docstring as a schema description.
+#: `source` of a result that names no portal and reads nothing upstream.
+class RequestSource(Closed):
     request_id: str
+
+
+#: `source` of a result that may name a portal but reads nothing upstream.
+class ReferenceSource(RequestSource):
     portal: SourcePortal | None = None
     now_local: str | None = None
     now_weekday: str | None = None
     now_local_reason: Literal["multi_zone", "unknown"] | None = None
+
+
+class Source(ReferenceSource):
     retrieved_at: str | None = None
 
 
@@ -262,7 +271,8 @@ class ResultColumn(Closed):
 
 class CoverageWarning(Closed):
     column: str
-    reliability: Reliability
+    #: `Reliability` without `ok`, which raises no warning.
+    reliability: Literal["partial", "unreliable", "unknown"]
     reason: str
     #: Set only when the field's claim is `stale`.
     validation: Stale | None = None
@@ -313,7 +323,7 @@ class ReferenceResult(Open):
     has_more: bool | None = None
     next_cursor: str | None = None
     body: str | None = None
-    source: Source
+    source: ReferenceSource
 
 
 # --- portals ----------------------------------------------------------------
@@ -336,4 +346,4 @@ class FindPortalsResult(Open):
     has_more: bool
     next_cursor: str | None = None
     registry_version: str
-    source: Source
+    source: RequestSource

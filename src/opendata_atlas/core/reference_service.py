@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from opendata_atlas.core import budget
 from opendata_atlas.core import cursor as cursors
 from opendata_atlas.core.budget import fit, wire_size
-from opendata_atlas.core.context import make_source
+from opendata_atlas.core.context import reference_source
 from opendata_atlas.core.errors import AtlasError, ErrorCode, ErrorDetails, Repair
 from opendata_atlas.core.models import ReferenceEntry, ReferenceResult
 from opendata_atlas.core.reference import (
@@ -53,6 +53,7 @@ def read(
     *,
     cursor: str | None = None,
     paged: bool = True,
+    item_param: Literal["item_id", "portal"] = "item_id",
 ) -> ReferenceResult:
     """`portal` is the resolved portal of topic guides; every other topic takes none.
 
@@ -61,11 +62,13 @@ def read(
 
     An entry list is packed to the result budget, whole entries only, and continues by
     `cursor`; a body is never paged. `paged=False` lists every entry (resources, which take
-    no cursor).
+    no cursor). `item_param` is the published parameter that carried `item_id`, for feedback.
     """
     offset, fingerprint = 0, None
     if cursor is not None:
-        offset, fingerprint = _restore(cursor, portal, topic, item_id=item_id)
+        offset, fingerprint = _restore(
+            cursor, portal, topic, item_id=item_id, item_param=item_param
+        )
     result = _read(portal, topic, item_id)
     if result.entries is not None:
         _page(result, portal, topic, offset, fingerprint, paged=paged)
@@ -78,7 +81,7 @@ def _read(portal: PortalContext | None, topic: str, item_id: str | None) -> Refe
     if topic == "portals":
         return _portals(item_id)
     table = topics(portal)
-    source = make_source(portal if topic == "guides" else None)
+    source = reference_source(portal if topic == "guides" else None)
     if topic == "index":
         listed = [t for t in table.values() if t.topic != "guides"]
         return ReferenceResult(
@@ -193,13 +196,15 @@ def _continue(
     )
 
 
-def _item_with_cursor(owner: str, owner_portal: str | None, cursor: str) -> AtlasError:
-    """`item_id` with a readable cursor; the repair continues the cursor's own walk."""
+def _item_with_cursor(
+    owner: str, owner_portal: str | None, cursor: str, item_param: str
+) -> AtlasError:
+    """An item with a readable cursor; the repair continues the cursor's own walk."""
     return AtlasError(
         ErrorCode.INVALID_ARGUMENT,
         f"Invalid argument combination for {_TOOL}.",
         details=ErrorDetails(
-            field="item_id",
+            field=item_param,
             reason="A cursor continues the topic's entries; repeat only topic and, for guides, "
             "portal.",
         ),
@@ -207,7 +212,7 @@ def _item_with_cursor(owner: str, owner_portal: str | None, cursor: str) -> Atla
             owner,
             owner_portal,
             cursor,
-            alternative="To read the item, omit cursor and keep item_id.",
+            alternative=f"To read the item, omit cursor and keep {item_param}.",
         ),
     )
 
@@ -231,7 +236,12 @@ def _mismatch(field: str, message: str, reason: str, repair: Repair) -> AtlasErr
 
 
 def _restore(
-    cursor: str, portal: PortalContext | None, topic: str, *, item_id: str | None
+    cursor: str,
+    portal: PortalContext | None,
+    topic: str,
+    *,
+    item_id: str | None,
+    item_param: str,
 ) -> tuple[int, str]:
     """Offset and entry-list fingerprint.
 
@@ -255,7 +265,7 @@ def _restore(
     ):
         raise _malformed(portal, topic)
     if item_id is not None:
-        raise _item_with_cursor(owner, owner_portal, cursor)
+        raise _item_with_cursor(owner, owner_portal, cursor, item_param)
     proceed = _continue(owner, owner_portal, cursor)
     if owner != topic:
         raise _mismatch(
@@ -345,7 +355,7 @@ def _portals(item_id: str | None) -> ReferenceResult:
             summary=f"Identity, tier, knowledge by dataset, and guide index for {identity.name}.",
             version=CONTENT_VERSION,
             body=portal_summary(portal),
-            source=make_source(portal),
+            source=reference_source(portal),
         )
     enabled = allowed_ids()
     listed = [
@@ -371,7 +381,7 @@ def _portals(item_id: str | None) -> ReferenceResult:
             )
             for ident in listed
         ],
-        source=make_source(None),
+        source=reference_source(None),
     )
 
 

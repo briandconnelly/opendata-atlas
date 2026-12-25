@@ -319,6 +319,19 @@ def test_item_id_with_cursor_repairs_to_the_cursors_own_walk(hundred: PortalCont
     assert reference_service.read(hundred, "guides", None, cursor=token).entries
 
 
+@pytest.mark.parametrize("sent", ["item_id", "portal"])
+async def test_portals_item_with_cursor_names_the_parameter_sent(client, sent: str):
+    """`portal` is a synonym for `item_id` on topic portals (#61); feedback names the one sent."""
+    entries = reference_service.read(None, "portals", None, paged=False).entries or []
+    token = _mint("portals", None, entries)
+    args = {"topic": "portals", sent: "seattle", "cursor": token}
+    envelope = wire(await client.call_tool_mcp("atlas_get_reference", args))["structuredContent"]
+    assert envelope["code"] == "invalid_argument"
+    assert envelope["details"]["field"] == sent
+    assert envelope["repair"]["arguments"] == {"topic": "portals", "cursor": token}
+    assert envelope["repair"]["alternative"].endswith(f"omit cursor and keep {sent}.")
+
+
 def test_item_id_with_undecodable_cursor_is_malformed():
     """A cursor that will not decode gets the malformed-cursor error, not a doomed repair."""
     envelope = _envelope(

@@ -7,7 +7,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
-from opendata_atlas.core.models import Source, SourcePortal
+from opendata_atlas.core.models import ReferenceSource, RequestSource, Source, SourcePortal
 
 if TYPE_CHECKING:
     from opendata_atlas.portals.model import PortalContext
@@ -54,21 +54,23 @@ def weekday_of(now_local: str) -> str:
     return WEEKDAYS[datetime.fromisoformat(now_local).weekday()]
 
 
-def make_source(
-    portal: PortalContext | None, *, retrieved: bool = False, now: datetime | None = None
-) -> Source:
-    """Provenance for a result. `portal=None` is for results that are independent of any portal.
+def request_source() -> RequestSource:
+    """Provenance for a result that names no portal and reads nothing upstream."""
+    return RequestSource(request_id=current_request_id())
+
+
+def reference_source(
+    portal: PortalContext | None, *, now: datetime | None = None
+) -> ReferenceSource:
+    """Provenance for a result that reads nothing upstream; `portal=None` names no portal.
 
     `now` defaults to the current time; tests pass it to pin the clock.
     """
-    if now is None:
-        now = datetime.now(UTC)
-    retrieved_at = now.isoformat(timespec="seconds").replace("+00:00", "Z") if retrieved else None
     if portal is None:
-        return Source(request_id=current_request_id(), retrieved_at=retrieved_at)
-    now_local, reason = local_now(portal, now)
+        return ReferenceSource(request_id=current_request_id())
+    now_local, reason = local_now(portal, now or datetime.now(UTC))
     identity = portal.identity
-    return Source(
+    return ReferenceSource(
         request_id=current_request_id(),
         portal=SourcePortal(
             id=identity.id,
@@ -80,5 +82,13 @@ def make_source(
         now_local=now_local,
         now_weekday=weekday_of(now_local) if now_local is not None else None,
         now_local_reason=reason,
-        retrieved_at=retrieved_at,
     )
+
+
+def make_source(
+    portal: PortalContext | None, *, retrieved: bool = False, now: datetime | None = None
+) -> Source:
+    """Provenance for a data result: `reference_source` plus when it was read upstream."""
+    now = now or datetime.now(UTC)
+    retrieved_at = now.isoformat(timespec="seconds").replace("+00:00", "Z") if retrieved else None
+    return Source(**dict(reference_source(portal, now=now)), retrieved_at=retrieved_at)

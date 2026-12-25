@@ -125,23 +125,32 @@ class AtlasError(Exception):
 # Upstream (SODA2) failures
 # --------------------------------------------------------------------------
 
-_POSITION_KEYS = ("line", "column", "row", "col")
+#: The code of a query Socrata cannot parse, the one `query.compiler.*` code probed.
+_MALFORMED = "query.compiler.malformed"
+_STATED_POSITION = re.compile(r" at line (\d+) character (\d+):")
 
 
-def _soql_position(body: dict[str, Any]) -> dict[str, int] | None:
+def _soql_position(body: dict[str, Any], soql_code: str) -> dict[str, int] | None:
+    """Where in the query it was sent Socrata stopped parsing, when it says.
+
+    Only a malformed query has one, stated after the query quoted in `message`. The position of
+    a `query.soql.*` error indexes the text Socrata rewrote, which the agent never sees, so it is
+    dropped (docs/upstream-facts.md: SoQL error positions).
+    """
     data = body.get("data")
-    position = body.get("position") or (data.get("position") if isinstance(data, dict) else None)
-    if not isinstance(position, dict):
-        source = body.get("source")
-        position = source.get("position") if isinstance(source, dict) else None
-    if not isinstance(position, dict):
+    query = data.get("query") if isinstance(data, dict) else None
+    message = body.get("message")
+    if soql_code != _MALFORMED or not isinstance(query, str) or not isinstance(message, str):
         return None
-    out = {
-        k: parsed
-        for k, v in position.items()
-        if k in _POSITION_KEYS and (parsed := _nonnegative_int(v)) is not None
-    }
-    return out or None
+    # Skip the quoted query, whose own text could look like a position.
+    _, quoted, stated = message.partition(f'"{query}"')
+    match = _STATED_POSITION.match(stated) if quoted else None
+    if match is None:
+        return None
+    line, column = (_nonnegative_int(group) for group in match.groups())
+    if line is None or column is None:
+        return None
+    return {"line": line, "column": column}
 
 
 _SOQL_CODE = re.compile(r"query\.soql\.[a-z.-]+")
@@ -157,7 +166,7 @@ def _soql_code(body: dict[str, Any]) -> str | None:
     """SODA2 puts the code in `errorCode`, `code`, or only inside `message` text."""
     for key in ("errorCode", "code"):
         value = _symbolic(body.get(key))
-        if value is not None and value.startswith("query.soql."):
+        if value is not None and (value.startswith("query.soql.") or value == _MALFORMED):
             return value
     match = _SOQL_CODE.search(str(body.get("message", "")))
     return _symbolic(match.group(0)) if match else None
@@ -285,7 +294,6 @@ def map_upstream_error(  # noqa: PLR0911 - one return per upstream failure class
                 details=ErrorDetails(
                     reason="Use API field names from the dataset schema.",
                     upstream_code=soql_code,
-                    position=_soql_position(body),
                 ),
                 repair=describe_repair(portal_id, dataset_id, "inspect_columns", detail="full"),
             )
@@ -295,7 +303,7 @@ def map_upstream_error(  # noqa: PLR0911 - one return per upstream failure class
             details=ErrorDetails(
                 reason="Check the query against the SoQL reference.",
                 upstream_code=soql_code,
-                position=_soql_position(body),
+                position=_soql_position(body, soql_code),
             ),
             repair=Repair(
                 next_step="read_syntax",

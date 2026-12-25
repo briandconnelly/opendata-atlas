@@ -153,52 +153,7 @@
           "source": {
             "additionalProperties": false,
             "properties": {
-              "now_local": {
-                "type": "string"
-              },
-              "now_local_reason": {
-                "enum": [
-                  "multi_zone",
-                  "unknown"
-                ]
-              },
-              "now_weekday": {
-                "type": "string"
-              },
-              "portal": {
-                "additionalProperties": false,
-                "properties": {
-                  "alias": {
-                    "type": "string"
-                  },
-                  "id": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "tier": {
-                    "enum": [
-                      "generic",
-                      "profiled",
-                      "curated"
-                    ]
-                  },
-                  "timezone": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name",
-                  "tier"
-                ],
-                "type": "object"
-              },
               "request_id": {
-                "type": "string"
-              },
-              "retrieved_at": {
                 "type": "string"
               }
             },
@@ -1268,7 +1223,6 @@
                 },
                 "reliability": {
                   "enum": [
-                    "ok",
                     "partial",
                     "unreliable",
                     "unknown"
@@ -1588,9 +1542,6 @@
                 "type": "object"
               },
               "request_id": {
-                "type": "string"
-              },
-              "retrieved_at": {
                 "type": "string"
               }
             },

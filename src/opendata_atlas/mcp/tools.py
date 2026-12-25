@@ -412,9 +412,12 @@ async def atlas_get_reference(
     """
     arguments.check_reference(locals())
     context = resolve_portal(portal) if portal is not None else None
+    item_param: Literal["item_id", "portal"] = "item_id"
     if topic == "portals" and context is not None:
-        context, item_id = None, context.id
-    result = reference_service.read(context, topic or "index", item_id, cursor=cursor)
+        context, item_id, item_param = None, context.id, "portal"
+    result = reference_service.read(
+        context, topic or "index", item_id, cursor=cursor, item_param=item_param
+    )
     return success(result)
 
 
