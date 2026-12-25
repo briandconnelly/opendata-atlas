@@ -203,10 +203,12 @@ def _advertise_fixed_surface(mcp: FastMCP) -> None:
     the client), turns on every listChanged for legacy clients, serves
     `subscriptions/listen` (from which the SDK derives listChanged and resource
     subscribe for modern clients), and adds the `io.modelcontextprotocol/ui` extension to the modern
-    capabilities unconditionally; this server serves no UI resource. The SDK has no
-    public way to undo any of these, so this reaches into the low-level server. It also
-    sets `serverInfo.title`, which FastMCP's constructor does not take.
-    `tests/test_legacy_protocol.py` pins the result across FastMCP upgrades.
+    capabilities unconditionally; this server serves no UI resource. FastMCP 4.2
+    has a public switch only for `subscriptions/listen`, and it is a process-wide setting
+    (`enable_subscriptions_listen`), so this reaches into the low-level server for all of
+    them. It also sets `serverInfo.title`, which FastMCP's constructor does not take.
+    `tests/test_legacy_protocol.py` and `tests/test_standards_m2.py` pin the result across
+    FastMCP upgrades.
     """
     low_level = mcp._mcp_server
     low_level.title = SERVER_TITLE
