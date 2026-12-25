@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `atlas_query_dataset` no longer returns a `details.position` for `query.soql.*` errors in soql mode: it indexed the query as Socrata rewrote it (column 301 for a 16-character query on a derived view).
 - `atlas_get_reference` with topic `portals`, `portal` and `cursor` names `portal` in `details.field` and in the repair's `alternative`, not `item_id`, which the call did not send.
 - The `errors/authentication` reference no longer says every `upstream_forbidden` means the dataset is not public; a search can be refused by the catalog.
+- An upstream HTTP 401 is `upstream_forbidden` instead of `invalid_argument` or, when its body carried a SoQL code, a SoQL error. No portal has been observed returning 401 (#110).
 
 ### Changed
 
