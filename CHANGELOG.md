@@ -18,7 +18,8 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - The capability summary states the deprecation window: from 1.0, a deprecated capability stays available for at least 90 days and at least two later minor releases, and is removed only in a major release. Before 1.0 there is still no deprecation period (#111).
-- Tool surface: output schemas no longer advertise values the tools never return: every `source` field but `request_id` on `atlas_find_portals`, `source.retrieved_at` on `atlas_get_reference`, and `ok` in `atlas_query_dataset`'s `coverage_warnings[].reliability`. Successful results are unchanged. `tests/snapshots/tools_list.json` is regenerated; `tools/list` is 23,693 of its 24,576 bytes (it was 24,134).
+- Tool surface: output schemas no longer advertise values the tools never return: every `source` field but `request_id` on `atlas_find_portals`, `source.retrieved_at` on `atlas_get_reference`, and `ok` in `atlas_query_dataset`'s `coverage_warnings[].reliability`. Successful results are unchanged. `tests/snapshots/tools_list.json` is regenerated; `tools/list` went from 24,134 to 23,693 bytes.
+- Tool surface: every tool's input and output schema declares its dialect with a root `$schema` (JSON Schema 2020-12). No call or result changes. `tests/snapshots/tools_list.json` is regenerated; `tools/list` is 24,263 of its 24,576 bytes (#112).
 
 ## [0.3.0] - 2026-10-31
 

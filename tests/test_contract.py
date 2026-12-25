@@ -97,6 +97,15 @@ def test_input_schemas_are_closed_and_union_free(tools_list):
                 assert node.get("additionalProperties") is False, tool["name"]
 
 
+def test_every_schema_declares_its_dialect_once_at_the_root(tools_list):
+    """[3.dialect] (#112): the dialect pydantic generates, on both schemas of every tool."""
+    for tool in tools_list["tools"]:
+        for key in ("inputSchema", "outputSchema"):
+            schema = tool[key]
+            assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema", tool["name"]
+            assert sum("$schema" in node for node in _walk(schema)) == 1, (tool["name"], key)
+
+
 def test_output_schemas_open_at_top_closed_below(tools_list):
     for tool in tools_list["tools"]:
         schema = tool["outputSchema"]
