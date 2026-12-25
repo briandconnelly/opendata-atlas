@@ -1,6 +1,6 @@
 """Upstream SODA2 failures map onto the error taxonomy (docs/design.md: Errors).
 
-Covers every query.soql.* variant.
+Covers every query.soql.* variant and query.compiler.malformed.
 """
 
 from __future__ import annotations
@@ -18,7 +18,8 @@ def mapped(status: int, body: Any = None, headers: Any = None, **kwargs: Any) ->
     return map_upstream_error(status, body, headers, **kwargs).envelope.to_wire()
 
 
-def test_no_such_column_with_position():
+def test_no_such_column_drops_the_rewritten_querys_position():
+    """A query.soql.* position indexes the text Socrata rewrote, not the query it was sent."""
     body = {
         "code": "query.soql.no-such-column",
         "error": True,
@@ -27,7 +28,7 @@ def test_no_such_column_with_position():
     }
     err = mapped(400, body, dataset_id="kzjm-xkqj", **PORTAL)
     assert err["code"] == "no_such_column"
-    assert err["details"]["position"] == {"line": 1, "column": 8, "row": 1}
+    assert "position" not in err["details"]
     assert err["repair"] == {
         "next_step": "inspect_columns",
         "tool": "atlas_describe_dataset",
@@ -41,7 +42,7 @@ def test_code_only_in_message_text():
     assert mapped(400, body, dataset_id="kzjm-xkqj")["code"] == "no_such_column"
 
 
-def test_type_mismatch_is_syntax_error_with_position():
+def test_type_mismatch_is_syntax_error():
     body = {
         "errorCode": "query.soql.type-mismatch",
         "message": "Type mismatch",
@@ -50,7 +51,53 @@ def test_type_mismatch_is_syntax_error_with_position():
     err = mapped(400, body)
     assert err["code"] == "soql_syntax_error"
     assert err["details"]["upstream_code"] == "query.soql.type-mismatch"
-    assert err["details"]["position"] == {"line": 1, "column": 22}
+    assert "position" not in err["details"]
+
+
+def malformed(query: str, where: str, **data: Any) -> dict[str, Any]:
+    """The body Socrata answers for a query it cannot parse (docs/upstream-facts.md)."""
+    return {
+        "code": "query.compiler.malformed",
+        "error": True,
+        "message": f'Could not parse SoQL query "{query}"{where}',
+        "data": {"query": query, **data},
+    }
+
+
+def test_compiler_malformed_is_syntax_error_with_position_from_the_message():
+    body = malformed(
+        "SELECT :id\nWHERE LIMIT 1",
+        " at line 2 character 7: Expected an expression, but got `LIMIT'",
+        position={},
+    )
+    err = mapped(400, body)
+    assert err["code"] == "soql_syntax_error"
+    assert err["details"]["upstream_code"] == "query.compiler.malformed"
+    assert err["details"]["position"] == {"line": 2, "column": 7}
+    assert err["repair"] == {
+        "next_step": "read_syntax",
+        "tool": "atlas_get_reference",
+        "arguments": {"topic": "soql", "item_id": "syntax"},
+    }
+
+
+def test_compiler_malformed_without_a_stated_position():
+    err = mapped(400, malformed("SELECT `a b`", ": Unexpected character:\nSELECT `a b`\n  ^"))
+    assert err["code"] == "soql_syntax_error"
+    assert "position" not in err["details"]
+
+
+def test_compiler_position_is_not_read_from_the_quoted_query():
+    query = """SELECT '" at line 9 character 9: ' WHERE"""
+    stated = mapped(400, malformed(query, " at line 1 character 40: Expected an expression"))
+    assert stated["details"]["position"] == {"line": 1, "column": 40}
+    unstated = mapped(400, malformed(query, ": Unexpected end of input"))
+    assert "position" not in unstated["details"]
+
+
+def test_other_compiler_codes_are_not_guessed_at():
+    err = mapped(400, {"code": "query.compiler.unprobed"})
+    assert err["code"] == "invalid_argument"
 
 
 def test_invalid_without_position():
@@ -166,10 +213,10 @@ def test_message_code_is_bounded():
 def test_malformed_optional_numbers_are_ignored(value):
     err = mapped(
         400,
-        {"code": "query.soql.invalid", "position": {"line": value, "column": "8"}},
+        malformed("SELECT", f" at line {value} character 8: Expected an expression"),
     )
     assert err["code"] == "soql_syntax_error"
-    assert err["details"]["position"] == {"column": 8}
+    assert "position" not in err["details"]
     limited = mapped(429, headers={"Retry-After": value})
     assert limited["code"] == "rate_limited"
     assert limited["retry_after_ms"] is None

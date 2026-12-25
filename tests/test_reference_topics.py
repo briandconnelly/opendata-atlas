@@ -663,3 +663,12 @@ async def test_size_counts_utf8_bytes(client, monkeypatch):
     monkeypatch.setattr(resources, "CAPABILITIES", "é")
     listed = {str(r.uri): r.size for r in await client.list_resources()}
     assert listed["opendata-atlas://capabilities"] == 2
+
+
+def test_auth_reference_does_not_blame_the_dataset_for_every_refusal():
+    """A 403 on the catalog precedes any dataset, so the refusal is not always a dataset's."""
+    from opendata_atlas.core import reference_service
+
+    body = reference_service.read(None, "errors", "authentication").body or ""
+    refusals = next(line for line in body.splitlines() if "upstream_forbidden" in line)
+    assert "catalog" in refusals

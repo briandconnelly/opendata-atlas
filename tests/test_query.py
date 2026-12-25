@@ -415,6 +415,43 @@ async def test_upstream_unknown_column_repairs_to_describe(client, tools_list, s
     assert len(resource_requests(soda)) == 1
 
 
+@pytest.mark.soda_fixture("query_ordered", overrides={"/resource/": _UPSTREAM_NO_SUCH_COLUMN})
+async def test_raw_soql_hides_the_rewritten_querys_position(client, tools_list, soda):
+    args = {"portal": "seattle", "dataset_id": FIRE, "mode": "soql", "soql": "SELECT nope"}
+    envelope = (await q(client, tools_list, args))["structuredContent"]
+    assert envelope["code"] == "no_such_column"
+    assert "position" not in envelope["details"]
+
+
+_UPSTREAM_MALFORMED = (
+    400,
+    {
+        "code": "query.compiler.malformed",
+        "error": True,
+        "message": 'Could not parse SoQL query "SELECT type WHERE" at line 1 character 18: '
+        "Expected an expression, but got end of input",
+        "data": {"query": "SELECT type WHERE", "position": {}},
+    },
+)
+
+
+@pytest.mark.parametrize(
+    ("args", "position"),
+    [
+        ({"mode": "soql", "soql": "SELECT type WHERE"}, {"line": 1, "column": 18}),
+        # The assembled query's position means nothing to the agent.
+        ({"where": "type = "}, None),
+    ],
+)
+@pytest.mark.soda_fixture("query_ordered", overrides={"/resource/": _UPSTREAM_MALFORMED})
+async def test_unparseable_query_repairs_to_syntax(client, tools_list, soda, args, position):
+    call = {"portal": "seattle", "dataset_id": FIRE, **args}
+    envelope = (await q(client, tools_list, call))["structuredContent"]
+    assert envelope["code"] == "soql_syntax_error"
+    assert envelope["details"].get("position") == position
+    assert envelope["repair"]["arguments"] == {"topic": "soql", "item_id": "syntax"}
+
+
 @pytest.mark.soda_fixture("query_three_rows", overrides={"/resource/": "timeout"})
 async def test_timeout_repairs_toward_narrowing(client, tools_list, soda):
     envelope = (
