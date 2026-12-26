@@ -114,14 +114,15 @@ RUN_URL = "https://github.com/o/r/actions/runs/1"
 
 
 def test_a_missing_report_opens_a_run_failed_issue(tmp_path):
-    """Final review M-8: a run that fails before any claim (no report) still reports."""
+    """Final review M-8: a run with no report still reports, not guessing when it stopped (#95)."""
     out = tmp_path / "out"
     args = [str(tmp_path / "absent.json"), "--out", str(out), "--run-url", RUN_URL]
     assert drift_issues.main(args) == 0
     key, title = (out / "titles.tsv").read_text().rstrip("\n").split("\t")
     assert title == "Drift: run failed"
     body = (out / f"{key}.md").read_text()
-    assert "failed before" in body and "no report" in body
+    assert "no usable report" in body and "file not found" in body
+    assert "time limit" in body and "before any claim" not in body
     assert RUN_URL in body
 
 

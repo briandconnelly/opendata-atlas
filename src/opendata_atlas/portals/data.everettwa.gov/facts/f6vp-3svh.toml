@@ -98,9 +98,9 @@ params = {numerator = "ph", denominator = "n", max = 0.12}
 id = "f6vp-3svh-datetimereceived-timezone"
 kind = "column_timezone"
 scope = {dataset = "f6vp-3svh", column = "datetimereceived"}
-interpretation = {timezone = "America/Los_Angeles", reason = "Pacific wall-clock time with no offset: no rows in the skipped hour on the 2026 spring-forward date, and an afternoon peak."}
+interpretation = {timezone = "America/Los_Angeles", reason = "Pacific wall-clock time with no offset: no rows in the skipped hour on the 2026 spring-forward date, and a late-morning to afternoon peak."}
 reviewed_by = "claude"
-reviewed_at = 2026-10-20
+reviewed_at = 2026-12-26
 
 [[claim.evidence]]
 kind = "soql_probe"
@@ -111,8 +111,8 @@ observation = "On the spring-forward day probed, hour 2 has 0 rows; hours 1 and 
 [[claim.evidence]]
 kind = "soql_probe"
 query = "SELECT date_extract_hh(datetimereceived) AS h, count(*) AS n WHERE datetimereceived >= '2025-12-20T00:00:00' AND datetimereceived < '2026-12-21T00:00:00' GROUP BY h"
-observed_at = 2026-10-20
-observation = "Rows peak at hour 14 (6,284 of 98,730); 24 of 24 hours populated. The window ends 2026-12-21 because one row (eventnumber 2025-00119644) is dated 2026-12-20, in the future."
+observed_at = 2026-12-26
+observation = "Hours 10 to 15 are close: rows peak at hour 14 (7,639 of 119,708), then hours 11 (7,577) and 10 (7,508); 24 of 24 hours populated. The busiest hour moves within that range as rows arrive (2024 peaks at 15)."
 
 [[claim.assertion]]
 checker = "dst_gap"
@@ -122,4 +122,4 @@ params = {gap_hour = 2}
 [[claim.assertion]]
 checker = "diurnal_peak"
 probe = 1
-params = {peak_from = 12, peak_to = 16}
+params = {peak_from = 9, peak_to = 16}

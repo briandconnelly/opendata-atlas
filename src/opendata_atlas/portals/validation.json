@@ -493,97 +493,97 @@
   "data.everettwa.gov": {
    "f6vp-3svh-:@computed_region_cx6t_gkq3-fill": {
     "assertion_digest": "3f2a1afb7715",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "f6vp-3svh-:@computed_region_psyp_nrnc-fill": {
     "assertion_digest": "9673efbcae25",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "f6vp-3svh-datetimereceived-timezone": {
-    "assertion_digest": "ef67a6748ef0",
-    "checked_at": "2026-10-31",
+    "assertion_digest": "ff12be7c4f8d",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "f6vp-3svh-neighborhood-place-field": {
     "assertion_digest": "20de8e88840d",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "f6vp-3svh-unit-incident": {
     "assertion_digest": "e36eea31053a",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "qvfa-2v26-:@computed_region_cx6t_gkq3-fill": {
     "assertion_digest": "016a35c9cba4",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "qvfa-2v26-:@computed_region_psyp_nrnc-fill": {
     "assertion_digest": "cabb15658d6a",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "qvfa-2v26-:@computed_region_wamu_3gk7-fill": {
     "assertion_digest": "83a01305f5e4",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "region-cx6t-gkq3": {
     "assertion_digest": "7f88d62bcb2b",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "szww-y224-:@computed_region_cx6t_gkq3-fill": {
     "assertion_digest": "c7d741b2668d",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "szww-y224-:@computed_region_psyp_nrnc-fill": {
     "assertion_digest": "e587ad838b50",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "szww-y224-datetimereceived-timezone": {
     "assertion_digest": "869053486af2",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "szww-y224-gangrelated-placeholders": {
     "assertion_digest": "895019430183",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "w35j-83t3-:@computed_region_cx6t_gkq3-fill": {
     "assertion_digest": "790896c487a2",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "w35j-83t3-:@computed_region_psyp_nrnc-fill": {
     "assertion_digest": "d27f439f7f2e",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "w35j-83t3-startdatetime-timezone": {
-    "assertion_digest": "d1a29507eafd",
-    "checked_at": "2026-10-31",
+    "assertion_digest": "471b74510645",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    }
@@ -591,43 +591,37 @@
   "data.kingcounty.gov": {
    "4kmt-kfqf-city-place-field": {
     "assertion_digest": "703a39cff6df",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "4kmt-kfqf-created_at-timezone": {
     "assertion_digest": "ca18651c915f",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "4kmt-kfqf-incident_datetime-timezone": {
     "assertion_digest": "80d74dbe0063",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "4kmt-kfqf-unit-offense": {
     "assertion_digest": "2a2dc044fdbd",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "4kmt-kfqf-updated_at-timezone": {
     "assertion_digest": "2c76990ac270",
-    "checked_at": "2026-10-31",
-    "outcome": "passed",
-    "previous_outcome": "passed"
-   },
-   "j56h-zgnm-booking_date_time-timezone": {
-    "assertion_digest": "b2c372b7a71c",
-    "checked_at": "2026-10-31",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    },
    "j56h-zgnm-release_date_time-timezone": {
-    "assertion_digest": "d2bc4b757fdc",
-    "checked_at": "2026-10-31",
+    "assertion_digest": "c798f8f62757",
+    "checked_at": "2026-12-26",
     "outcome": "passed",
     "previous_outcome": "passed"
    }

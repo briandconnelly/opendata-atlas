@@ -4,8 +4,8 @@
 
 Writes `<out>/<portal id>.md` for each portal with a `contradicted` or `inconclusive` claim, and
 `<out>/titles.tsv` (`portal id<TAB>title`). A report that is missing or unreadable means the run
-failed before any claim ran (a pack that fails to load at collection, say): then the one issue
-is `Drift: run failed`, in `<out>/drift-run.md`, linking `--run-url` when given.
+did not finish (a pack that fails to load at collection, or the job's time limit): then the one
+issue is `Drift: run failed`, in `<out>/drift-run.md`, linking `--run-url` when given.
 `.github/workflows/drift.yml` opens or updates the issues from those files.
 docs/knowledge-tooling.md: Drift checks.
 """
@@ -71,12 +71,13 @@ def run_failed_body(report: Path, problem: str, run_url: str | None) -> tuple[st
     """The issue for a drift run that left no readable report: no claim's outcome is known."""
     log = f"See the job log: {run_url}" if run_url else "See the workflow's job log."
     lines = [
-        f"The drift run failed before any claim was checked: it left no report "
-        f"(`{report}`: {problem}). No claim's outcome is known from this run.",
+        f"The drift run left no usable report (`{report}`: {problem}), so no claim's outcome "
+        "is known from this run.",
         "",
         log,
         "",
-        "A collection error, such as a pack that fails to load, is the usual cause.",
+        "The usual causes are a collection error, such as a pack that fails to load, and the "
+        "job's time limit cancelling a run slowed by upstream timeouts.",
         "",
     ]
     return "Drift: run failed", "\n".join(lines)

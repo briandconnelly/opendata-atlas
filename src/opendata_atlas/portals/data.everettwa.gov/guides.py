@@ -24,7 +24,7 @@ One police incident (`eventnumber`), whether a 911 call or officer-initiated act
 
 ## Key fields
 - `incidenttype`: e.g. TRAFFIC, SUSPICIOUS EVENT, FOLLOW-UP, 911 HANG UP.
-- `datetimereceived`: when the incident was reported or initiated, Pacific wall-clock, no timezone suffix. One row (eventnumber 2025-00119644) is dated 2026-12-20, in the future, so `data_coverage` max is wrong: judge freshness by recent months.
+- `datetimereceived`: when the incident was reported or initiated, Pacific wall-clock, no timezone suffix. One row (eventnumber 2025-00119644) is misdated 2026-12-20; it was already there in October 2026.
 - `howreceived`, `incidentprogress`, `disposition`.
 - Addresses and `geomcoordinate` are blurred to the hundred block.
 
