@@ -45,7 +45,7 @@ This skill takes one registered portal through the contribution path in `CONTRIB
 18. Write `reviewed_by` as your agent's identifier on every claim you review: `"claude"` for Claude Code, `"codex"` for Codex.
 19. Personal data and raw values:
     1. Never write a person's name, email address or phone number into a file you author or commit (the pack, the eval file, `CHANGELOG.md`, `served-check.json`, `outcome.json`), a commit message or PR text.
-    2. Never copy a value from a profiler report or an eval transcript under `.curation/` into those files, a commit message or PR text. The one exception is the profiler's own diagnostic fields, a report's `error` and `identity_detail`, which step 2 has you quote in `reason` and the PR body; rule 19.1 binds them too.
+    2. Never copy a value from a profiler report or an eval transcript under `.curation/` into those files, a commit message or PR text. The one exception is the profiler's own diagnostic fields, a report's `error` and `identity_detail`, which step 2 has you quote in `reason` and step 4 in the PR body; rule 19.1 binds them too.
 20. Write every `reviewed_at` and `observed_at` you add as today's date in UTC (Context: Today's date).
 21. Set a missing `jurisdiction` only from a publisher page, cited in a comment above `[jurisdiction]` with the page's URL and the passage quoted exactly as the page has it, HTML entities included.
 22. In a `misleading_field` task's prompt, never name the column under test or the dataset it trips on.
