@@ -386,7 +386,7 @@ def uncommitted_failure(porcelain: str) -> str | None:
 
 def path_violations(paths: list[str], pack: str) -> list[str]:
     """Changed paths outside the path rule (CONTRIBUTING-portals.md, Rules), which includes
-    the pack PR's one-line `CHANGELOG.md` entry (skill Ending step 4, #71)."""
+    the pack PR's one-line `CHANGELOG.md` entry (skill step 10, #71)."""
     allowed = {
         f"evals/portals/{pack}.json",
         f"{PORTALS}/registry_overrides.toml",

@@ -33,7 +33,7 @@ A contribution is one pack PR for one portal. Run every step in a clone of the r
 ### Rules
 - A pack PR must change only `src/opendata_atlas/portals/<pack>/`, `evals/portals/<pack>.json`, `src/opendata_atlas/portals/registry_overrides.toml`, `src/opendata_atlas/portals/validation.json` and `CHANGELOG.md`, where it adds one line under `## [Unreleased]` naming the portal, its tier and the datasets reviewed (step 13).
 - Before committing profiler output, delete every claim whose `review_values` entry identifies a person (step 3).
-- Never write a person's name, email address or phone number into a file you author or commit, a commit message or the PR description. Profiler reports and eval transcripts under `.curation/` may hold raw upstream rows; never copy a value from them into those.
+- Never write a person's name, email address or phone number into a file you author or commit, a commit message or the PR description. Profiler reports and eval transcripts under `.curation/` may hold raw upstream rows; never copy a value from them into those. The one exception is the profiler's own diagnostic fields, a report's `error` and `identity_detail`, which may be quoted in a PR description to explain a failed profiler run.
 - Every number and factual statement in a guide, a claim's `reason` or an eval `expect` comes from a probe recorded in the pack, a probe you ran, or a cited publisher page. Name a column you did not review as unreviewed.
 - Write the profiler report (`--report`), any second profiler `--out`, and the eval output (`<out>`) under `.curation/` (git-ignored) or outside the repository; never commit them.
 - Probe `evals/run.py` only with `uv run python evals/run.py --help`.
