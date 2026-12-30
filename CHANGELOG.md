@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Plugin (`plugins/opendata-atlas/`): upgraded `plugin.json` and `mcp.json` to [Agent Plugins 1.1.0](https://agent-plugins.org/specification), added top-level `displayName` (`"Open Data Atlas"`), and added portable `assets/icon.png` (512×512) and `assets/icon.svg` icons. No tool schema change.
+
 ## [0.4.0] - 2026-12-29
 
 ### Fixed

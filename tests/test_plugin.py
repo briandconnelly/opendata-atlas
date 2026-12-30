@@ -3,14 +3,143 @@
 from __future__ import annotations
 
 import json
+import struct
 import tomllib
 from pathlib import Path
 
+import jsonschema
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "opendata-atlas"
 SKILL = "skills/curate-portal"
+AGENT_PLUGINS_SPEC_VERSION = "1.1.0"
+AGENT_PLUGINS_PLUGIN_SCHEMA_URL = (
+    f"https://agent-plugins.org/schemas/{AGENT_PLUGINS_SPEC_VERSION}/plugin.schema.json"
+)
+AGENT_PLUGINS_MCP_SCHEMA_URL = (
+    f"https://agent-plugins.org/schemas/{AGENT_PLUGINS_SPEC_VERSION}/mcp.schema.json"
+)
+
+#: Official Agent Plugins 1.1.0 JSON Schema for plugin.json.
+AGENT_PLUGINS_PLUGIN_SCHEMA = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+        "$schema": {"const": AGENT_PLUGINS_PLUGIN_SCHEMA_URL},
+        "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]",
+            "not": {"pattern": "[^a-z0-9.-]|[.-]$|--|[.][.]"},
+        },
+        "version": {"type": "string"},
+        "displayName": {"type": "string"},
+        "description": {"type": "string"},
+        "author": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "email": {"type": "string"},
+                "url": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "homepage": {"type": "string"},
+        "repository": {"type": "string"},
+        "license": {"type": "string"},
+        "privacyPolicyUrl": {"type": "string"},
+        "termsOfServiceUrl": {"type": "string"},
+        "keywords": {"type": "array", "items": {"type": "string"}},
+        "extensions": {
+            "type": "object",
+            "additionalProperties": {"type": "object"},
+        },
+    },
+    "required": ["$schema", "name"],
+    "additionalProperties": False,
+}
+
+#: Official Agent Plugins 1.1.0 JSON Schema for mcp.json.
+AGENT_PLUGINS_MCP_SCHEMA = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+        "$schema": {"const": AGENT_PLUGINS_MCP_SCHEMA_URL},
+        "mcpServers": {
+            "type": "object",
+            "additionalProperties": {"$ref": "#/$defs/server"},
+        },
+    },
+    "required": ["$schema", "mcpServers"],
+    "additionalProperties": False,
+    "$defs": {
+        "server": {
+            "oneOf": [
+                {"$ref": "#/$defs/stdioServer"},
+                {"$ref": "#/$defs/streamableHttpServer"},
+                {"$ref": "#/$defs/sseServer"},
+            ]
+        },
+        "stdioServer": {
+            "type": "object",
+            "properties": {
+                "type": {"const": "stdio"},
+                "command": {"type": "string", "minLength": 1},
+                "args": {"type": "array", "items": {"type": "string"}},
+                "env": {
+                    "type": "object",
+                    "propertyNames": {"not": {"enum": ["PLUGIN_ROOT", "PLUGIN_DATA"]}},
+                    "additionalProperties": {"type": "string"},
+                },
+                "cwd": {
+                    "type": "string",
+                    "anyOf": [
+                        {"pattern": r"^\./"},
+                        {"const": "${PLUGIN_ROOT}"},
+                        {"pattern": r"^\$\{PLUGIN_ROOT\}/"},
+                        {"const": "${PLUGIN_DATA}"},
+                        {"pattern": r"^\$\{PLUGIN_DATA\}/"},
+                    ],
+                },
+                "extensions": {"$ref": "#/$defs/extensions"},
+            },
+            "required": ["type", "command"],
+            "additionalProperties": False,
+        },
+        "streamableHttpServer": {
+            "type": "object",
+            "properties": {
+                "type": {"const": "streamable-http"},
+                "url": {"type": "string", "minLength": 1},
+                "headers": {"$ref": "#/$defs/headers"},
+                "extensions": {"$ref": "#/$defs/extensions"},
+            },
+            "required": ["type", "url"],
+            "additionalProperties": False,
+        },
+        "sseServer": {
+            "type": "object",
+            "properties": {
+                "type": {"const": "sse"},
+                "url": {"type": "string", "minLength": 1},
+                "headers": {"$ref": "#/$defs/headers"},
+                "extensions": {"$ref": "#/$defs/extensions"},
+            },
+            "required": ["type", "url"],
+            "additionalProperties": False,
+        },
+        "extensions": {
+            "type": "object",
+            "additionalProperties": {"type": "object"},
+        },
+        "headers": {
+            "type": "object",
+            "additionalProperties": {"type": "string"},
+        },
+    },
+}
 #: Each catalog, by the tool that reads it.
 CATALOGS = {
     "claude-code": ROOT / ".claude-plugin" / "marketplace.json",
@@ -87,3 +216,29 @@ def test_catalogs_list_the_plugin_by_its_manifest_name():
         source = entry["source"]
         path = source if isinstance(source, str) else source["path"]
         assert (ROOT / path).resolve() == PLUGIN, tool
+
+
+def test_agent_plugins_1_1_0_schemas():
+    """The portable plugin.json and mcp.json validate against Agent Plugins 1.1.0."""
+    manifest = _json(PLUGIN / "plugin.json")
+    mcp = _json(PLUGIN / "mcp.json")
+    jsonschema.Draft202012Validator(AGENT_PLUGINS_PLUGIN_SCHEMA).validate(manifest)
+    jsonschema.Draft202012Validator(AGENT_PLUGINS_MCP_SCHEMA).validate(mcp)
+    assert manifest["displayName"] == "Open Data Atlas"
+    assert manifest["$schema"] == AGENT_PLUGINS_PLUGIN_SCHEMA_URL
+    assert mcp["$schema"] == AGENT_PLUGINS_MCP_SCHEMA_URL
+
+
+def test_plugin_assets_match_canonical_icons():
+    """Portable plugin icons live under assets/ and stay byte-identical to the repo's icons."""
+    assets = PLUGIN / "assets"
+    assert sorted(p.name for p in assets.iterdir()) == ["icon.png", "icon.svg"]
+
+    png = (assets / "icon.png").read_bytes()
+    assert png == (ROOT / "icon.png").read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height = struct.unpack(">II", png[16:24])
+    assert (width, height) == (512, 512)
+
+    svg = (assets / "icon.svg").read_bytes()
+    assert svg == (ROOT / "src" / "opendata_atlas" / "assets" / "icon.svg").read_bytes()
