@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - An upstream HTTP 401 is `upstream_forbidden` instead of `invalid_argument` or, when its body carried a SoQL code, a SoQL error. No portal has been observed returning 401 (#110).
 - A portal summary (topic `portals` with an item, and its resource) stays within the result budget however large the pack: a guide list that does not fit becomes a count and the guides-index call, and a dataset list that does not fit becomes a count per level. No current portal's summary changes (#113).
 - `data.everettwa.gov` and `data.kingcounty.gov` packs: timezone checks that upstream changes broke. Fire 911 Unit Dispatches `startdatetime` is now checked against 11 spring-forward days, Police Incidents `datetimereceived` against a daytime peak of hours 9-16, and Adult Jail Booking `release_date_time` without a date window. The Adult Jail Booking `booking_date_time` observation is removed: its busiest hour is a near tie between morning and evening. The Police Incidents guide no longer says a row dated 2026-12-20 is in the future (#91, #92).
+- The `data.lacity.org` pack's `lafd-response` guide: the dispatches-per-quarter example is limited to 2025 and the guide says to keep a number range when grouping by quarter. Unbounded, the query scanned the whole table and timed out.
+- `uv.lock` takes dnspython 2.9.2, which fixes CVE-2026-128089. It is a transitive dependency that the server does not use directly.
 
 ### Changed
 
